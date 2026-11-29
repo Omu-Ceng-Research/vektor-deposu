@@ -22,6 +22,7 @@ kaybolmaktadır. Bu eksikleri gidermek sizin görevinizdir.
 | Tek komutla çalıştırma | `docker-compose.yml`, `Dockerfile`, `.env` | hazır |
 | **Görev A:** sistem çağrılarıyla diske yazma | `dugum/disk.go` | **★ sizin** |
 | **Görev B:** shard koordinasyonu, katalog | `koordinator/yerlesim.go` | **★ sizin** |
+| Çökme testi scripti | `scripts/cokme-testi.sh` | **★ sizin** |
 | Geçici yerine-koyucular | `dugum/bellek.go`, `koordinator/basit_yerlesim.go` | hazır, sonra kullanılmayacak |
 
 ## 1. Gereksinimler
