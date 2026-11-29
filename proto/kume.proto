@@ -1,0 +1,108 @@
+// Koordinatör ile depolama düğümleri arasındaki gRPC arayüzü.
+//
+// Bu dosyadan üretilen Go kodu kumepb/ klasöründe hazır verilmektedir; protoc
+// kurulması gerekmemektedir. Dosya değiştirilirse kod yeniden üretilmeli ve
+// gerekçe README'ye yazılmalıdır (bkz. README, "gRPC kodunun yeniden üretilmesi").
+syntax = "proto3";
+
+package kume;
+
+option go_package = "vektordeposu/kumepb";
+
+// ---------------------------------------------------------------- koordinatör
+// Düğümlerin koordinatöre yaptığı çağrılar (küme üyeliği). Hazır verilmektedir.
+service Koordinator {
+  // Düğüm kümeye katılmaktadır. İlk katılımda dugum_id = 0 gönderilir ve
+  // koordinatör kalıcı bir kimlik verir; düğüm bu kimliği veri klasöründe
+  // saklar ve yeniden başladığında aynı kimlikle katılır.
+  rpc Katil(KatilIstek) returns (KatilCevap);
+
+  // Her 2 saniyede bir gönderilmektedir. Cevapta güncel üye listesi döner.
+  rpc KalpAtisi(KalpAtisiIstek) returns (KalpAtisiCevap);
+}
+
+message Uye {
+  uint32 id = 1;
+  string adres = 2;        // ilan edilen adres, ör. "172.18.0.5:7100"
+  bool canli = 3;
+  uint64 kayit_sayisi = 4; // düğümün son kalp atışında bildirdiği kayıt sayısı
+}
+
+message KatilIstek {
+  uint32 dugum_id = 1; // 0: ilk katılım
+  string adres = 2;
+}
+
+message KatilCevap {
+  uint32 dugum_id = 1;
+  repeated Uye uyeler = 2;
+}
+
+message KalpAtisiIstek {
+  uint32 dugum_id = 1;
+  uint64 kayit_sayisi = 2;
+}
+
+message KalpAtisiCevap {
+  repeated Uye uyeler = 1;
+  bool yeniden_katil = 2; // koordinatör düğümü tanımıyorsa (ör. yeniden başladıysa)
+}
+
+// ---------------------------------------------------------------- düğüm
+// Koordinatörün (ve diğer düğümlerin) depolama düğümüne yaptığı çağrılar.
+service Dugum {
+  // Kaydı kalıcı olarak saklar. Hata dönmediyse kayıt diske fsync ile yazılmıştır.
+  // Aynı id ikinci kez gelirse diske yazılmadan başarılı dönülür (idempotent).
+  rpc Kaydet(KaydetIstek) returns (KaydetCevap);
+
+  rpc Getir(GetirIstek) returns (GetirCevap);
+
+  // Düğümdeki bütün vektörler üzerinde en yakın k kaydı bulur.
+  rpc Ara(AraIstek) returns (AraCevap);
+
+  // Düğümler arası basit mesaj. Küme üyeliğinin ve düğümden düğüme gRPC
+  // iletişiminin örneğidir.
+  rpc Selam(SelamIstek) returns (SelamCevap);
+}
+
+message KaydetIstek {
+  uint64 id = 1;
+  string metin = 2;
+  bytes vektor = 3; // 384 × float32, little-endian = 1536 bayt (embedder çıktısıyla aynı)
+}
+
+message KaydetCevap {}
+
+message GetirIstek {
+  uint64 id = 1;
+}
+
+message GetirCevap {
+  bool bulundu = 1;
+  string metin = 2;
+}
+
+message AraIstek {
+  bytes vektor = 1; // 1536 bayt
+  uint32 k = 2;
+}
+
+message Sonuc {
+  uint64 id = 1;
+  float skor = 2;
+  string metin = 3;
+}
+
+message AraCevap {
+  repeated Sonuc sonuclar = 1;
+}
+
+message SelamIstek {
+  uint32 gonderen = 1;
+  string mesaj = 2;
+}
+
+message SelamCevap {
+  uint32 cevaplayan = 1;
+  string mesaj = 2;
+}

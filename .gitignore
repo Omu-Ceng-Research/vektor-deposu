@@ -1,0 +1,4 @@
+/bin/
+/veri/*/
+*.log
+!/veri/*.txt

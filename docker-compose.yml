@@ -1,0 +1,56 @@
+# Bütün küme tek komutla çalışmaktadır:
+#
+#   docker compose up --build                 (Ctrl+C ile durdurulur)
+#   docker compose up --build -d              (arka planda)
+#   docker compose up -d --scale dugum=8      (çalışan kümeye düğüm eklenir)
+#
+# Ayarlar .env dosyasındadır (düğüm sayısı, depo türü, embedder).
+# Koordinatörün ayarları kume.conf dosyasındadır.
+
+name: vektor-deposu
+
+services:
+  # İstemcilerin bağlandığı koordinatör. Embedding modeli bunun çocuk process'idir.
+  koordinator:
+    build:
+      context: .
+      target: koordinator
+    init: true # PID 1 tini olmaktadır; koordinatör içeriden de kill -9 ile öldürülebilmektedir
+    cap_add: [SYS_PTRACE] # strace -p için
+    environment:
+      EMBEDDER: ${EMBEDDER:-model-embedder}
+      URETICI: http://uretici:8081
+      VERI: /veri
+    ports:
+      - "7000:7000" # istemci protokolü
+      - "7001:7001" # düğümlerin katıldığı gRPC portu (laboratuvarda başka makinelerden)
+    volumes:
+      - koordinator-veri:/veri
+      - ./:/kod:ro # kume.conf, veri/ ve scripts/ canlı olarak görülmektedir
+
+  # Depolama düğümleri. Kaç tane başlatılırsa o kadarı kümeye katılmaktadır.
+  dugum:
+    build:
+      context: .
+      target: dugum
+    init: true
+    cap_add: [SYS_PTRACE]
+    command: ["dugum", "-koordinator", "koordinator:7001", "-dinle", "0.0.0.0:7100",
+              "-veri", "/veri/{ad}", "-depo", "${DEPO:-bellek}"]
+    deploy:
+      replicas: ${DUGUM_SAYISI:-5}
+    volumes:
+      - dugum-veri:/veri # her düğüm kendi alt klasörünü kullanmaktadır: /veri/dugum-3
+
+  # Cevap üreten dil modeli (Qwen3.5-0.8B, llama.cpp). ANSWER komutu bunu kullanmaktadır.
+  uretici:
+    image: ghcr.io/omu-ceng-research/sysprog-go:llm
+    entrypoint: ["/opt/llama/llama-server"]
+    command: ["--model", "/opt/modeller/qwen3.5-0.8b-q8_0.gguf", "--host", "0.0.0.0", "--port", "8081",
+              "--threads", "4", "--ctx-size", "4096", "--reasoning", "off", "--no-webui"]
+    environment:
+      LD_LIBRARY_PATH: /opt/llama
+
+volumes:
+  koordinator-veri:
+  dugum-veri:
