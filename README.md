@@ -131,25 +131,79 @@ strace -f -e trace=write,fsync -p $(cat veri/log/dugum-1.pid)
 bash scripts/yerel-kume.sh durdur
 ```
 
-## 7. Laboratuvarda çok makineli çalıştırma
+## 7. Grupta çok makineli çalıştırma
 
-Koordinatör makinesinde (IP'si ör. 10.0.0.5):
+Grubun makineleri iki türe ayrılmaktadır:
+
+| Makine | Sayı | Çalışan | Script |
+|---|---|---|---|
+| Dil modeli makinesi | 1 | llama.cpp sunucusu (port 8081) | `scripts/dil-modeli.sh` |
+| Küme makineleri | diğerleri | koordinatör (yalnızca birinde, port 7000/7001) ve düğümler (port 7101–7109) | `scripts/kume-makinesi.sh` |
+
+Dil modeli makinesi olarak belleği en fazla olan (varsa NVIDIA ekran kartlı)
+makine seçilmelidir. Bütün makineler aynı ağda olmalı ve güvenlik duvarı ilgili
+portlara izin vermelidir.
+
+### 7.1 Dil modeli makinesi
 
 ```bash
-docker compose up --build -d koordinator uretici
+bash scripts/dil-modeli.sh kucuk         # Qwen3.5-0.8B, indirme yok, ~1,5 GB RAM
+bash scripts/dil-modeli.sh orta          # Qwen3.5-4B, ~3 GB bir kez indirilir, ~4 GB RAM
+bash scripts/dil-modeli.sh buyuk --gpu   # Qwen3.5-9B, ~5,7 GB, NVIDIA ekran kartıyla
 ```
 
-Her düğüm makinesinde (kendi IP'si ör. 10.0.0.12):
+Script modeli indirmekte (SHA-256 ile doğrulamaktadır), sunucuyu başlatmakta,
+bir deneme sorusu göndermekte ve koordinatör makinesinde çalıştırılacak komutu
+basmaktadır. Sunucu arka planda çalışmaya devam etmektedir:
 
 ```bash
-docker compose build dugum
-docker compose run -d -p 7100:7100 --name dugum-12 dugum \
-    dugum -koordinator 10.0.0.5:7001 -dinle 0.0.0.0:7100 -ilan 10.0.0.12:7100 -ad dugum-12 \
-          -veri "/veri/{ad}" -depo disk
+bash scripts/dil-modeli.sh dene          # bir soru gönderip süresini ölçer
+docker logs -f vektor-dil-modeli         # günlükler
+bash scripts/dil-modeli.sh durdur
 ```
 
-`-ilan` olarak konteynerin değil, bilgisayarın laboratuvar ağındaki IP'si
-verilmelidir (Windows: `ipconfig`, macOS: `ipconfig getifaddr en0`, Linux: `ip addr`).
+### 7.2 Küme makineleri
+
+Koordinatör makinesinde (dil modeli 10.0.0.7'de çalışıyorsa):
+
+```bash
+bash scripts/kume-makinesi.sh koordinator 10.0.0.7
+```
+
+Her düğüm **ayrı bir terminalde** başlatılmaktadır; koordinatör makinesi de
+düğüm çalıştırabilmektedir. Koordinatörün IP'si 10.0.0.5 ise:
+
+```bash
+bash scripts/kume-makinesi.sh dugum 10.0.0.5 1     # 1. terminal
+bash scripts/kume-makinesi.sh dugum 10.0.0.5 2     # 2. terminal
+```
+
+Düğümün adı makinenin IP'sinin son sayısından ve düğüm numarasından
+oluşmaktadır: 10.0.0.12 makinesindeki 2. düğüm `dugum-122` adını almakta ve
+7102 portunu dinlemektedir. Aynı komut tekrar çalıştırıldığında düğüm aynı
+kimlikle ve aynı veri klasörüyle kümeye geri dönmektedir.
+
+| Amaç | Komut |
+|---|---|
+| Düğümü `kill -9` ile öldürmek | `docker kill -s KILL dugum-122` |
+| Düğümü düzgünce durdurmak | düğümün terminalinde Ctrl+C |
+| Düğümün sistem çağrılarını izlemek | `docker exec dugum-122 sh -c 'strace -f -p $(pidof dugum)'` |
+| Bu makinedeki kümeyi durdurmak | `bash scripts/kume-makinesi.sh durdur` |
+
+Depo türü `.env` dosyasındaki `DEPO` değişkeninden alınmaktadır. IP
+kendiliğinden bulunamazsa (Windows/WSL'de) `ipconfig` ile bakılan adres
+verilmelidir:
+
+```bash
+IP=10.0.0.12 bash scripts/kume-makinesi.sh dugum 10.0.0.5 1
+```
+
+Dil modeli makinesi yoksa koordinatör `yok` ile başlatılmaktadır; o durumda
+ANSWER dışındaki bütün komutlar çalışmaktadır:
+
+```bash
+bash scripts/kume-makinesi.sh koordinator yok
+```
 
 ## 8. gRPC kodunun yeniden üretilmesi
 

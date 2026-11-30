@@ -1,0 +1,7 @@
+# İmaj derlenirken Docker'a gönderilmeyen dosyalar. Yalnızca Go kaynak kodu
+# gerekmektedir; büyük model dosyaları ve çalışma verileri derlemeyi yavaşlatmaktadır.
+.git
+modeller/
+veri/
+bin/
+*.log

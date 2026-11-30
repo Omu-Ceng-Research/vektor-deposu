@@ -19,7 +19,7 @@ services:
     cap_add: [SYS_PTRACE] # strace -p için
     environment:
       EMBEDDER: ${EMBEDDER:-model-embedder}
-      URETICI: http://uretici:8081
+      URETICI: ${URETICI-http://uretici:8081} # başka makinedeki model: scripts/kume-makinesi.sh
       VERI: /veri
     ports:
       - "7000:7000" # istemci protokolü

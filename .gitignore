@@ -2,3 +2,4 @@
 /veri/*/
 *.log
 !/veri/*.txt
+modeller/
