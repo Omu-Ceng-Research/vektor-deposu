@@ -4,15 +4,13 @@
 Ondokuz Mayıs Üniversitesi · Bilgisayar Mühendisliği<br>
 *Sistem çağrılarıyla kalıcı depolama ve shard koordinasyonu*
 
-> Bu dosya, Word dokümanının (`26-27 Sistem Programlama Ödevi.docx`) Markdown sürümüdür.
-
 | **Teslim** | 9 Ocak 2027 Cumartesi, 23.59 (`v1.0` etiketi) |
 |---|---|
 | **Grup** | 2–4 kişi; en az 2 bilgisayarla çalışılmaktadır |
 | **Dil** | Go |
 | **Şablon repo** | github.com/Omu-Ceng-Research/vektor-deposu |
 | **Ara kontrol** | 14–18 Aralık, laboratuvar saatinde |
-| **Demo ve savunma** | 9 Ocak'tan sonra, laboratuvarda en az 4 makineyle (tarihi ayrıca duyurulacaktır) |
+| **Demo ve savunma** | Duyurulacaktır |
 
 > **Önemli:** Bu doküman ödevin tek resmî kaynağıdır. Güncellemeler dokümanın sonundaki **Değişiklik Günlüğü** bölümünde duyurulmaktadır.
 
@@ -69,7 +67,7 @@ Modeller, küme altyapısı (düğümlerin kümeye katılması, kalp atışları
 - **Görev A — Diske yazma:** Kayıtların sistem çağrılarıyla (`write`, `fsync`, `ftruncate`, `mmap`) diske yazılması, `kill -9` ile çöken bir düğümün açılışta kendini kurtarması ve aramanın diskteki veri üzerinde yapılması.
 - **Görev B — Shard koordinasyonu:** Kayıtların hangi düğümlerde saklanacağına karar verilmesi, her kaydın `R` kopya tutulması, kalıcı bir katalog ve düğümler çöktüğünde bile doğru cevap verilmesi.
 
-> **İlham:** Qdrant, Milvus ve Weaviate gibi vektör veritabanları; küme üyeliği için Hazelcast. Weaviate ve Milvus'un önemli kısımları Go ile yazılmıştır.
+> **Ödeve ilham olan başarı hikâyeleri:** [Qdrant](https://qdrant.tech), [Milvus](https://milvus.io) ve [Weaviate](https://weaviate.io) gibi vektör veritabanları; küme üyeliği için [Hazelcast](https://hazelcast.com), [Coherence](https://coherence.community) ve [Terracotta](https://www.terracotta.org). Weaviate ve Milvus'un önemli kısımları Go ile yazılmıştır.
 
 ## 2. Sistemin genel görünümü
 
