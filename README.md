@@ -133,16 +133,34 @@ bash scripts/yerel-kume.sh durdur
 
 ## 7. Grupta çok makineli çalıştırma
 
-Grubun makineleri iki türe ayrılmaktadır:
+Gruplar 2–4 kişiden oluştuğu için sistem en az iki makinede çalıştırılmaktadır.
+Makineler iki türe ayrılmaktadır:
 
 | Makine | Sayı | Çalışan | Script |
 |---|---|---|---|
 | Dil modeli makinesi | 1 | llama.cpp sunucusu (port 8081) | `scripts/dil-modeli.sh` |
-| Küme makineleri | diğerleri | koordinatör (yalnızca birinde, port 7000/7001) ve düğümler (port 7101–7109) | `scripts/kume-makinesi.sh` |
+| Küme makineleri | en az 1 | koordinatör (yalnızca birinde, port 7000/7001) ve düğümler (port 7101–7109) | `scripts/kume-makinesi.sh` |
 
-Dil modeli makinesi olarak belleği en fazla olan (varsa NVIDIA ekran kartlı)
-makine seçilmelidir. Bütün makineler aynı ağda olmalı ve güvenlik duvarı ilgili
+**Dil modeli makinesi olarak ekran kartı en iyi olan (tercihen NVIDIA) bilgisayar
+seçiniz.** Ekran kartı olmayan gruplarda belleği en fazla olan bilgisayar
+seçilmelidir. Grup sayısına göre dağılım şöyledir:
+
+| Grup | Dil modeli makinesi | Küme makineleri |
+|---|---|---|
+| 2 kişi | A | B: koordinatör ve düğümler |
+| 3 kişi | A | B: koordinatör ve düğümler; C: düğümler |
+| 4 kişi | A | B: koordinatör ve düğümler; C ve D: düğümler |
+
+Dil modeli makinesi de isterse düğüm çalıştırabilmektedir (düğümler az bellek
+kullanmaktadır). Bütün makineler aynı ağda olmalı ve güvenlik duvarı ilgili
 portlara izin vermelidir.
+
+> **Bölüm sunucusu:** Bölümde 9B parametreli dil modelini çalıştıracak sunucunun
+> hazırlık süreci henüz tamamlanmamıştır. Sunucunun makine bilgileri önümüzdeki
+> hafta paylaşılacaktır. O zamana kadar her grup kendi dil modeli makinesini
+> kullanmalıdır; sunucu açıldığında koordinatöre yalnızca sunucunun adresi
+> verilecektir (`kume-makinesi.sh koordinator <sunucu-IP>`), kodda değişiklik
+> gerekmemektedir.
 
 ### 7.1 Dil modeli makinesi
 
@@ -198,8 +216,9 @@ verilmelidir:
 IP=10.0.0.12 bash scripts/kume-makinesi.sh dugum 10.0.0.5 1
 ```
 
-Dil modeli makinesi yoksa koordinatör `yok` ile başlatılmaktadır; o durumda
-ANSWER dışındaki bütün komutlar çalışmaktadır:
+Tek başına geliştirme yaparken (dil modeli makinesine erişim yokken) koordinatör
+`yok` ile başlatılabilmektedir; o durumda ANSWER dışındaki bütün komutlar
+çalışmaktadır:
 
 ```bash
 bash scripts/kume-makinesi.sh koordinator yok
