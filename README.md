@@ -1,13 +1,34 @@
 # Dağıtık Vektör Deposu — Şablon
 
 Sistem Programlama 2026–2027 dönem ödevinin şablon reposudur. Ödevin bütün
-ayrıntıları (mimari, görevler, testler, puanlama, takvim) ödev dokümanında
+ayrıntıları (mimari, görevler, testler, puanlama, takvim) ödev metninde
 anlatılmaktadır. Bu dosyada yalnızca şablonun nasıl çalıştırıldığı yer almaktadır.
+
+### 📄 [Ödev metni için tıklayınız](odev/ODEV-METNI.md)
 
 Şablon ilk günden uçtan uca çalışmaktadır: küme kurulmakta, masallar yüklenmekte,
 sorular anlamca aranmakta ve dil modeli cevap üretmektedir. Ancak kayıtlar yalnızca
 bellekte ve tek kopya tutulmaktadır; bir düğüm `kill -9` ile öldürüldüğünde kayıtlar
 kaybolmaktadır. Bu eksikleri gidermek sizin görevinizdir.
+
+## Repo nasıl kullanılmalıdır?
+
+- Bu repo, grubun **yalnızca bir üyesi** tarafından fork'lanmalıdır (sağ üstteki
+  **Fork** düğmesi). Diğer üyeler bu fork'a collaborator olarak eklenmeli
+  (Settings → Collaborators) ve bütün grup aynı fork üzerinde çalışmalıdır.
+- Biten ödev, fork'un `main` dalına **push** edilmeli ya da dallardan pull request
+  açılarak fork'un içinde **merge** edilmelidir. Şablon repoya
+  (`Omu-Ceng-Research/vektor-deposu`) pull request açılmamalıdır.
+- Teslim, fork'un `main` dalına konan `v1.0` etiketiyle yapılmaktadır
+  (ayrıntılar: [ödev metni, 11.1](odev/ODEV-METNI.md#111-teslim)).
+
+```bash
+git clone https://github.com/<fork-sahibi>/vektor-deposu
+cd vektor-deposu
+# ... çalışma ...
+git push origin main
+git tag v1.0 && git push origin v1.0      # teslim
+```
 
 ## İçindekiler
 
