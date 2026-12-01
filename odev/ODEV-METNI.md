@@ -9,7 +9,6 @@ Ondokuz Mayıs Üniversitesi · Bilgisayar Mühendisliği<br>
 | **Grup** | 2–4 kişi; en az 2 bilgisayarla çalışılmaktadır |
 | **Dil** | Go |
 | **Şablon repo** | github.com/Omu-Ceng-Research/vektor-deposu |
-| **Ara kontrol** | 14–18 Aralık, laboratuvar saatinde |
 | **Demo ve savunma** | Duyurulacaktır |
 
 > **Önemli:** Bu doküman ödevin tek resmî kaynağıdır. Güncellemeler dokümanın sonundaki **Değişiklik Günlüğü** bölümünde duyurulmaktadır.
