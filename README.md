@@ -154,7 +154,7 @@ bash scripts/yerel-kume.sh durdur
 
 ## 7. Grupta çok makineli çalıştırma
 
-Gruplar 2–4 kişiden oluştuğu için sistem en az iki makinede çalıştırılmaktadır.
+Gruplar 3–4 kişiden oluşmaktadır; sistem en az iki makinede çalıştırılmaktadır.
 Makineler iki türe ayrılmaktadır:
 
 | Makine | Sayı | Çalışan | Script |
@@ -168,7 +168,6 @@ seçilmelidir. Grup sayısına göre dağılım şöyledir:
 
 | Grup | Dil modeli makinesi | Küme makineleri |
 |---|---|---|
-| 2 kişi | A | B: koordinatör ve düğümler |
 | 3 kişi | A | B: koordinatör ve düğümler; C: düğümler |
 | 4 kişi | A | B: koordinatör ve düğümler; C ve D: düğümler |
 

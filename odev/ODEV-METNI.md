@@ -6,7 +6,7 @@ Ondokuz Mayıs Üniversitesi · Bilgisayar Mühendisliği<br>
 
 | **Teslim** | 9 Ocak 2027 Cumartesi, 23.59 (`v1.0` etiketi) |
 |---|---|
-| **Grup** | 2–4 kişi; en az 2 bilgisayarla çalışılmaktadır |
+| **Grup** | 3–4 kişi; en az 2 bilgisayarla çalışılmaktadır |
 | **Dil** | Go |
 | **Şablon repo** | github.com/Omu-Ceng-Research/vektor-deposu |
 | **Demo ve savunma** | Duyurulacaktır |
@@ -302,7 +302,7 @@ Her gruba kendi masalı `grup-NN.txt` dosyası olarak ayrıca verilmektedir. Mas
 
 ### 3.7 Grupta çok makineli çalıştırma
 
-Gruplar 2–4 kişiden oluştuğu için sistem **en az iki bilgisayarda** çalıştırılmaktadır. Bilgisayarlar iki türe ayrılmaktadır: **dil modeli makinesi** yalnızca llama.cpp sunucusunu (port 8081), **küme makineleri** ise koordinatörü (yalnızca birinde, port 7000/7001) ve depolama düğümlerini (port 7101–7109) çalıştırmaktadır. Her iki tür için şablonda hazır script bulunmaktadır.
+Gruplar 3–4 kişiden oluşmaktadır; sistem **en az iki bilgisayarda** çalıştırılmaktadır. Bilgisayarlar iki türe ayrılmaktadır: **dil modeli makinesi** yalnızca llama.cpp sunucusunu (port 8081), **küme makineleri** ise koordinatörü (yalnızca birinde, port 7000/7001) ve depolama düğümlerini (port 7101–7109) çalıştırmaktadır. Her iki tür için şablonda hazır script bulunmaktadır.
 
 > **Önemli:** Dil modeli makinesi olarak grubun **ekran kartı en iyi olan** (tercihen NVIDIA) bilgisayarını seçiniz. Ekran kartı olmayan gruplarda belleği en fazla olan bilgisayar seçilmelidir.
 
@@ -310,7 +310,6 @@ Gruplar 2–4 kişiden oluştuğu için sistem **en az iki bilgisayarda** çalı
 
 | **Grup** | **Dil modeli makinesi** | **Küme makineleri** |
 |---|---|---|
-| 2 kişi | A | B: koordinatör ve düğümler |
 | 3 kişi | A | B: koordinatör ve düğümler · C: düğümler |
 | 4 kişi | A | B: koordinatör ve düğümler · C ve D: düğümler |
 
@@ -588,7 +587,7 @@ Tahmin değil ölçüm istenmektedir. Her ölçüm için README'de şunlar bulun
 | 6 | 4 – 9 Ocak | README, ölçüm tablosu, gerçek modelle deneme, çok makineli prova | **Teslim:** 9 Ocak 23.59 |
 | — | Ayrıca duyurulacaktır | Laboratuvar demosu (T6) ve bireysel savunma | **Final** |
 
-Takvim sıralı görünse de süre kısadır; işlerin grup içinde **paralel** yürütülmesi gerekmektedir. Önerilen iş bölümü: iki kişilik grupta bir kişi Görev A, bir kişi Görev B; üç ve dört kişilik gruplarda ek üyeler test scriptlerini ve ölçümleri üstlenmekte ya da görevlerden birine katılmaktadır. Görev B ekibi ilk haftadan itibaren hazır `BellekDepo` ile çalışabilmektedir; iki ekip birbirini beklemek zorunda değildir.
+Takvim sıralı görünse de süre kısadır; işlerin grup içinde **paralel** yürütülmesi gerekmektedir. Önerilen iş bölümü: üç kişilik grupta bir kişi Görev A, bir kişi Görev B, bir kişi test scriptleri ve ölçümler; dört kişilik grupta dördüncü üye Görev A ya da Görev B ekibine katılmaktadır. Görev B ekibi ilk haftadan itibaren hazır `BellekDepo` ile çalışabilmektedir; iki ekip birbirini beklemek zorunda değildir.
 
 ## 11. Teslim, ara kontrol ve savunma
 
