@@ -4,7 +4,7 @@
 Ondokuz Mayıs Üniversitesi · Bilgisayar Mühendisliği<br>
 *Sistem çağrılarıyla kalıcı depolama ve shard koordinasyonu*
 
-| **Teslim** | 9 Ocak 2027 Cumartesi, 23.59 (`v1.0` etiketi) |
+| **Teslim** | 3 Ocak 2027 Pazar, 23.59 (`v1.0` etiketi) |
 |---|---|
 | **Grup** | 3–4 kişi; en az 2 bilgisayarla çalışılmaktadır |
 | **Dil** | Go |
@@ -33,7 +33,7 @@ Ondokuz Mayıs Üniversitesi · Bilgisayar Mühendisliği<br>
 
 9. Puanlama
 
-10. Çalışma takvimi
+10. Çalışma takvimi ve iş bölümü
 
 11. Teslim ve savunma
 
@@ -573,21 +573,54 @@ Tahmin değil ölçüm istenmektedir. Her ölçüm için README'de şunlar bulun
 | **Yeniden kopyalama:** 60 saniyeden uzun süre `OLU` kalan düğümün kayıtlarını diğer düğümlere kopyalayıp `R`'yi geri kazanmak. Dosya aktarımı düğümden düğüme ham TCP ve `sendfile(2)` ile yapılmalıdır. | +7 |
 | **Ölçüm M4** ve yorumu. | +3 |
 
-## 10. Çalışma takvimi
+## 10. Çalışma takvimi ve iş bölümü
+
+Ödev yaklaşık bir ayda bitirilecek biçimde planlanmıştır. Süre kısa olduğu için gruplar 3–4 kişiden oluşmakta ve işler grup içinde **paralel** yürütülmektedir. Görev B, ilk haftadan itibaren hazır `BellekDepo` ile geliştirilebilmektedir; Görev A ve Görev B ekipleri birbirini beklemek zorunda değildir.
+
+### 10.1 Haftalık plan
 
 **Tablo 9.** Haftalık plan
 
-| **Hafta** | **Tarih** | **Hedef** | **Kontrol** |
-|---|---|---|---|
-| 1 | 30 Kasım – 6 Aralık | Grup kurulumu, şablonun fork'u, GitHub Projects. `docker compose up` ile kümenin çalıştırılması, masalın yüklenmesi, hazır kodun okunması. Görev A: `metin.dat` + `vektor.dat` yazma, `fsync`, idempotent kayıt | — |
-| 2 | 7 – 13 Aralık | Görev A: kurtarma (CRC, `ftruncate`), `mmap` ile arama ve eşlemenin büyütülmesi; M1 ve M2 ilk ölçümler | — |
-| 3 | 14 – 20 Aralık | Görev B: shard haritası, `R` kopya ile paralel `Ekle` | — |
-| 4 | 21 – 27 Aralık | Görev B: `katalog.log` (`fsync`, kurtarma), GET'te kopya değiştirme, scatter-gather ASK | — |
-| 5 | 28 Aralık – 3 Ocak | Testler T1–T5, `cokme-testi.sh`, M3 ölçümü | 1 Ocak tatil |
-| 6 | 4 – 9 Ocak | README, ölçüm tablosu, gerçek modelle deneme, çok makineli prova | **Teslim:** 9 Ocak 23.59 |
-| — | Ayrıca duyurulacaktır | Laboratuvar demosu (T6) ve bireysel savunma | **Final** |
+| **Hafta** | **Tarih** | **Görev A (düğüm)** | **Görev B (koordinatör)** | **Test, ölçüm ve ortak işler** |
+|---|---|---|---|---|
+| 1 | 30 Kasım – 6 Aralık | Dosya biçimlerinin kararlaştırılması (5.1); `metin.dat` + `vektor.dat` yazma, `fsync`, idempotent kayıt | Shard haritası tasarımı; `BellekDepo` ile `R` kopya `Ekle` | Fork, collaborator'lar, GitHub Projects; `docker compose up`, masalın yüklenmesi, hazır kodun okunması; makine dağılımı (Tablo 4) |
+| 2 | 7 – 13 Aralık | Kurtarma (CRC, `ftruncate`); `mmap` ile arama | Paralel `Kaydet`, yedek düğüm; `katalog.log` (`fsync`) | `cokme-testi.sh` iskeleti; M2 |
+| 3 | 14 – 20 Aralık | Eşlemenin büyütülmesi; eşzamanlı `Kaydet` ve `Ara`; T5 | GET'te kopya değiştirme, scatter-gather ASK, zaman aşımları; koordinatör kurtarma | T1, T4; M1 |
+| 4 | 21 – 27 Aralık | `DEPO=disk` ile `YERLESIM=shard` birlikte çalıştırılmakta, hatalar giderilmektedir | (Görev A ile birlikte) | T2, T3 (`cokme-testi.sh`); M3; gerçek modelle deneme; çok makineli prova |
+| 5 | 28 Aralık – 3 Ocak | Son düzeltmeler | Son düzeltmeler | README, ölçüm tablosu, `v1.0` etiketi. 1 Ocak tatildir. **Teslim: 3 Ocak 23.59** |
+| — | Ayrıca duyurulacaktır | — | — | Laboratuvar demosu (T6) ve bireysel savunma |
 
-Takvim sıralı görünse de süre kısadır; işlerin grup içinde **paralel** yürütülmesi gerekmektedir. Önerilen iş bölümü: üç kişilik grupta bir kişi Görev A, bir kişi Görev B, bir kişi test scriptleri ve ölçümler; dört kişilik grupta dördüncü üye Görev A ya da Görev B ekibine katılmaktadır. Görev B ekibi ilk haftadan itibaren hazır `BellekDepo` ile çalışabilmektedir; iki ekip birbirini beklemek zorunda değildir.
+### 10.2 İş bölümü
+
+Aşağıdaki iş bölümü önerilmektedir. Her üyenin kendine ait bir **kodu**, en az bir **testi** ve en az bir **ölçümü** bulunmaktadır; savunmada her öğrenciye öncelikle bu kısımdan soru sorulmaktadır. Grup iş bölümünü değiştirebilir; uygulanan iş bölümü README'nin "İş bölümü" başlığına yazılmalı ve GitHub Projects'teki kartlarla uyumlu olmalıdır.
+
+**Tablo 10.** Üç kişilik grupta iş bölümü
+
+| **Üye** | **Sorumluluk** | **Kod** | **Puan bölümleri** | **Test ve ölçüm** |
+|---|---|---|---|---|
+| 1 | Görev A: yazma ve arama | `DiskDepo`: dosya biçimleri, yazma sırası, `fsync`, idempotent kayıt; `mmap` ile arama, eşlemenin büyütülmesi, eşzamanlılık | A1, A3 | T5; M1, M2 |
+| 2 | Görev B: dağıtım ve sorgu | `ShardYerlesim`: shard haritası, `R` kopya, paralel `Kaydet`, yedek düğüm, yük dengesi; GET'te kopya değiştirme, scatter-gather ASK, zaman aşımları | B1, B3 | T1 ve dağılım hesabı; *(bonus)* M4 |
+| 3 | Kalıcılık, kurtarma ve test | `DiskDepo` kurtarması (CRC doğrulama, `ftruncate`); `katalog.log` (`fsync`, eşzamanlı ADD, koordinatör kurtarma); `scripts/cokme-testi.sh` | A2, B2, C | T2, T3, T4; M3 |
+
+Üç kişilik grupta Üye 3 her iki görevin çökme sonrası davranışından sorumludur. Bu nedenle Üye 1'in dosya biçimi ve Üye 2'nin katalog biçimi ilk hafta Üye 3 ile birlikte kararlaştırılmalıdır.
+
+**Tablo 11.** Dört kişilik grupta iş bölümü
+
+| **Üye** | **Sorumluluk** | **Kod** | **Puan bölümleri** | **Test ve ölçüm** |
+|---|---|---|---|---|
+| 1 | Görev A: yazma ve kurtarma | `DiskDepo`: dosya biçimleri, yazma sırası, `fsync`, idempotent kayıt; CRC doğrulama, `ftruncate` | A1, A2 | T3 (düğüm tarafı); M2 |
+| 2 | Görev A: arama | `DiskDepo`: `mmap` ile arama, eşlemenin büyütülmesi, `Kaydet` ile eşzamanlı `Ara`; T5 için 1.000.000 kaydı yükleyen program | A3 | T5; M1 |
+| 3 | Görev B: dağıtım ve sorgu | `ShardYerlesim`: shard haritası, `R` kopya, paralel `Kaydet`, yedek düğüm, yük dengesi; GET'te kopya değiştirme, scatter-gather ASK, zaman aşımları | B1, B3 | T1 ve dağılım hesabı; *(bonus)* M4 |
+| 4 | Görev B: katalog ve test | `katalog.log` (`fsync`, eşzamanlı ADD, koordinatör kurtarma); `scripts/cokme-testi.sh`; çok makineli kurulum | B2, C | T2, T4; M3 |
+
+Dört kişilik grupta Üye 1 ve Üye 2 aynı dosyalar üzerinde çalışmaktadır. Dosya biçimi (5.1) ilk hafta birlikte yazılmalıdır; Üye 2, bu biçimde dosya üreten küçük bir programla Üye 1'i beklemeden başlayabilmektedir.
+
+Her iki grup tipinde de şu işler **ortak** yürütülmektedir:
+
+- README: her üye kendi kısmının tasarım kararlarını ve ölçüm yorumlarını yazmaktadır.
+- Çok makineli prova ve laboratuvar demosu (T6): bütün üyeler kendi bilgisayarıyla katılmaktadır.
+- Bonuslar (grup commit, yeniden kopyalama): işini erken bitiren üye üstlenebilmektedir.
+- Kod incelemesi: her pull request, sahibi dışında en az bir üye tarafından incelenmelidir.
 
 ## 11. Teslim ve savunma
 
@@ -595,7 +628,7 @@ Takvim sıralı görünse de süre kısadır; işlerin grup içinde **paralel** 
 
 - Şablon repo, grubun **yalnızca bir üyesi** tarafından fork'lanmaktadır; diğer üyeler bu fork'a collaborator olarak eklenmekte ve bütün grup aynı fork üzerinde çalışmaktadır.
 - Biten ödev bu fork'un `main` dalına gönderilmektedir: doğrudan push edilerek ya da dallardan pull request ile merge edilerek. Şablon repoya (`Omu-Ceng-Research/vektor-deposu`) pull request açılmamalıdır.
-- Teslim, fork'un `main` dalındaki `v1.0` etiketiyle yapılmaktadır; en geç **9 Ocak 2027 Cumartesi 23.59**. Etiketten sonraki commit'ler değerlendirilmemektedir.
+- Teslim, fork'un `main` dalındaki `v1.0` etiketiyle yapılmaktadır; en geç **3 Ocak 2027 Pazar 23.59**. Etiketten sonraki commit'ler değerlendirilmemektedir.
 - Video gerekmemektedir; laboratuvar demosu ve savunma bunun yerine geçmektedir.
 
 `README.md` şu başlıkları içermelidir:
@@ -612,7 +645,7 @@ Takvim sıralı görünse de süre kısadır; işlerin grup içinde **paralel** 
 
 ### 11.2 Laboratuvar demosu ve bireysel savunma
 
-9 Ocak'tan sonra (tarihi ayrıca duyurulacaktır) T6 laboratuvarda çalıştırılmaktadır. Ardından her öğrenciye kendi yazdığı kısımdan sorular sorulmaktadır. Grup puanı her öğrenci için **0 ile 1 arasında bir savunma katsayısıyla** çarpılmaktadır.
+Teslimden sonra (tarihi ayrıca duyurulacaktır) T6 laboratuvarda çalıştırılmaktadır. Ardından her öğrenciye kendi yazdığı kısımdan sorular sorulmaktadır. Grup puanı her öğrenci için **0 ile 1 arasında bir savunma katsayısıyla** çarpılmaktadır.
 
 Yapay zekâ araçlarını kullanmak serbesttir. Ancak savunmada kodunuzun her satırını ve her ölçümün nedenini açıklayabilmeniz beklenmektedir. Savunmada sorulabilecek sorulara örnekler:
 
@@ -640,7 +673,7 @@ Yapay zekâ araçlarını kullanmak serbesttir. Ancak savunmada kodunuzun her sa
 | Docker'sız küme | `bash scripts/yerel-kume.sh 3 disk`  ·  `bash scripts/yerel-kume.sh durdur` |
 | Her şeyi silmek | `docker compose down -v` |
 
-**Tablo 10.** Ayarlar
+**Tablo 12.** Ayarlar
 
 | **Dosya** | **Ayar** | **Değerler** |
 |---|---|---|

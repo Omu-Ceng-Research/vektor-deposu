@@ -19,8 +19,10 @@ kaybolmaktadır. Bu eksikleri gidermek sizin görevinizdir.
 - Biten ödev, fork'un `main` dalına **push** edilmeli ya da dallardan pull request
   açılarak fork'un içinde **merge** edilmelidir. Şablon repoya
   (`Omu-Ceng-Research/vektor-deposu`) pull request açılmamalıdır.
-- Teslim, fork'un `main` dalına konan `v1.0` etiketiyle yapılmaktadır
-  (ayrıntılar: [ödev metni, 11.1](odev/ODEV-METNI.md#111-teslim)).
+- Teslim, fork'un `main` dalına konan `v1.0` etiketiyle, en geç **3 Ocak 2027 Pazar 23.59**
+  yapılmaktadır (ayrıntılar: [ödev metni, 11.1](odev/ODEV-METNI.md#111-teslim)).
+- 3 ve 4 kişilik gruplar için önerilen iş bölümü ve haftalık plan
+  [ödev metninin 10. bölümünde](odev/ODEV-METNI.md#10-çalışma-takvimi-ve-iş-bölümü) verilmektedir.
 
 ```bash
 git clone https://github.com/<fork-sahibi>/vektor-deposu
