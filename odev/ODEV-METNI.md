@@ -35,7 +35,7 @@ Ondokuz Mayıs Üniversitesi · Bilgisayar Mühendisliği<br>
 
 10. Çalışma takvimi
 
-11. Teslim, ara kontrol ve savunma
+11. Teslim ve savunma
 
 Ek A. Komut özeti
 
@@ -581,7 +581,7 @@ Tahmin değil ölçüm istenmektedir. Her ölçüm için README'de şunlar bulun
 |---|---|---|---|
 | 1 | 30 Kasım – 6 Aralık | Grup kurulumu, şablonun fork'u, GitHub Projects. `docker compose up` ile kümenin çalıştırılması, masalın yüklenmesi, hazır kodun okunması. Görev A: `metin.dat` + `vektor.dat` yazma, `fsync`, idempotent kayıt | — |
 | 2 | 7 – 13 Aralık | Görev A: kurtarma (CRC, `ftruncate`), `mmap` ile arama ve eşlemenin büyütülmesi; M1 ve M2 ilk ölçümler | — |
-| 3 | 14 – 20 Aralık | Görev B: shard haritası, `R` kopya ile paralel `Ekle` | **Ara kontrol:** `DEPO=disk`, `kill -9` sonrası kurtarma |
+| 3 | 14 – 20 Aralık | Görev B: shard haritası, `R` kopya ile paralel `Ekle` | — |
 | 4 | 21 – 27 Aralık | Görev B: `katalog.log` (`fsync`, kurtarma), GET'te kopya değiştirme, scatter-gather ASK | — |
 | 5 | 28 Aralık – 3 Ocak | Testler T1–T5, `cokme-testi.sh`, M3 ölçümü | 1 Ocak tatil |
 | 6 | 4 – 9 Ocak | README, ölçüm tablosu, gerçek modelle deneme, çok makineli prova | **Teslim:** 9 Ocak 23.59 |
@@ -589,7 +589,7 @@ Tahmin değil ölçüm istenmektedir. Her ölçüm için README'de şunlar bulun
 
 Takvim sıralı görünse de süre kısadır; işlerin grup içinde **paralel** yürütülmesi gerekmektedir. Önerilen iş bölümü: üç kişilik grupta bir kişi Görev A, bir kişi Görev B, bir kişi test scriptleri ve ölçümler; dört kişilik grupta dördüncü üye Görev A ya da Görev B ekibine katılmaktadır. Görev B ekibi ilk haftadan itibaren hazır `BellekDepo` ile çalışabilmektedir; iki ekip birbirini beklemek zorunda değildir.
 
-## 11. Teslim, ara kontrol ve savunma
+## 11. Teslim ve savunma
 
 ### 11.1 Teslim
 
@@ -610,11 +610,7 @@ Takvim sıralı görünse de süre kısadır; işlerin grup içinde **paralel** 
 
 5. İş bölümü: kim hangi kısmı yazdı
 
-### 11.2 Ara kontrol
-
-**3. hafta (14–18 Aralık), laboratuvar saatinde** 10 dakikalık kısa demo yapılmaktadır: tek depolama düğümü `DEPO=disk` ile yoğun yazma sırasında `kill -9` ile öldürülmekte, yeniden başlatılmakta ve kayıtların tutarlı olduğu gösterilmektedir. Ara kontrole katılmayan grup **−5 puan** almaktadır.
-
-### 11.3 Laboratuvar demosu ve bireysel savunma
+### 11.2 Laboratuvar demosu ve bireysel savunma
 
 9 Ocak'tan sonra (tarihi ayrıca duyurulacaktır) T6 laboratuvarda çalıştırılmaktadır. Ardından her öğrenciye kendi yazdığı kısımdan sorular sorulmaktadır. Grup puanı her öğrenci için **0 ile 1 arasında bir savunma katsayısıyla** çarpılmaktadır.
 
