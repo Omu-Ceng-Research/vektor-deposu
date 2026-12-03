@@ -39,7 +39,7 @@ gösterildiği gibi `Process.Kill` bugün `kill` değil `pidfd_send_signal` ça�
 | `read`, `pread` | Okuma | Kurtarma, `Getir` | 02 |
 | `ftruncate`, `fallocate` | Boyut | Kurtarma, önceden yer ayırma | 02 |
 | `mmap`, `munmap`, `mremap`, `madvise`, `msync` | Bellek eşleme | `Ara`, M1 | 03 |
-| `fadvise64`, `getrusage`, `clock_gettime` | Ölçüm | M1, M2, M3 | 03, 05 |
+| `fadvise64`, `getrusage`, `clock_gettime` | Ölçüm | M1, M2, M3, M5 | 03, 05 |
 | `pipe2`, `clone`/`clone3`, `execve`, `dup2`, `kill`/`pidfd_send_signal`, `wait4`/`waitid`, `prctl` | Process | Embedder (hazır) | 04 |
 | `sendfile`, `splice` | Sıfır kopya | Yeniden kopyalama bonusu | 05 |
 | `socket`, `connect`, `accept4`, `epoll_pwait` | Ağ | gRPC ve istemci sunucusu (hazır) | — |
@@ -589,22 +589,6 @@ Bir cümlenin sisteme nasıl girdiği ve bir sorunun nasıl cevaplandığı adı
 [ödevin akışı](../odev/ODEV-AKISI.md) dosyasında anlatılmaktadır. Laboratuvara başlamadan önce okuyunuz;
 aşağıdaki örneklerin her biri o akıştaki bir adımın sistem çağrısı düzeyindeki karşılığıdır.
 
-### Kafka benzerliği
-
-| Kafka | Bu ödev |
-|---|---|
-| Partition | Shard |
-| Replication factor | `R` |
-| Append-only log segmentleri | `metin.dat`, `vektor.dat`, `katalog.log` |
-| Açılışta CRC ile log kurtarma | Düğümün açılışta CRC + `ftruncate` yapması |
-| `mmap` edilen ofset indeksi | `mmap` edilen `vektor.dat` |
-| `acks=all` | `R` onay gelince `OK` |
-| Controller | Koordinatör ve shard haritası |
-| Tüketiciye `sendfile` ile sıfır kopya | Bonus: yeniden kopyalamada `sendfile` |
-
-Fark: Kafka her mesajda `fsync` yapmaz; işletim sisteminin sayfa önbelleğine ve kopyalara
-güvenir. Ödevde her kayıtta `fsync` zorunludur. Bunun bedeli örnek 01 ve 06'da ölçülmektedir.
-
 ---
 
 ## 1 saatlik plan
@@ -624,7 +608,7 @@ Yetişmeyen egzersizler evde tamamlanmalıdır.
 
 ## 01 — `write`, `writev`, `fsync`, `fdatasync`
 
-Ödevde: `DiskDepo.Kaydet` (5.2), ölçüm M2, grup commit bonusu.
+Ödevde: `DiskDepo.Kaydet` (5.2), ölçüm M2, grup commit bonusu, bonus ölçüm M5 (`writev`, `fdatasync`).
 
 ```bash
 cd 01-yazma-fsync
@@ -669,7 +653,7 @@ strace -e trace=pread64,ftruncate,fsync ./kurtar ac /tmp/k.dat 3
 
 ## 03 — `read` ile `mmap`, page fault, `madvise`
 
-Ödevde: `DiskDepo.Ara` (5.4), ölçüm M1, test T5. Dosya biçimi `vektor.dat` ile aynıdır.
+Ödevde: `DiskDepo.Ara` (5.4), ölçüm M1, test T5, bonus ölçüm M5 (`madvise`). Dosya biçimi `vektor.dat` ile aynıdır.
 
 ```bash
 cd 03-mmap-arama
@@ -715,8 +699,8 @@ go build -o ebeveyn-go ./go && strace -f -e trace=pipe2,clone3,execve,pidfd_send
 
 ## 05 — Sıfır kopya: `read`+`write` ile `sendfile`
 
-Ödevde: yeniden kopyalama bonusu (düğümden düğüme dosya aktarımı), Kafka'nın tüketiciye veri
-göndermesi.
+Ödevde: yeniden kopyalama bonusu (düğümden düğüme dosya aktarımı), bonus ölçüm M5 (`sendfile`).
+Kafka da tüketiciye veriyi bu yolla göndermektedir (bkz. sondaki "Genel kültür" bölümü).
 
 ```bash
 cd 05-sifir-kopya
@@ -755,3 +739,24 @@ cd 06-mini-kafka
 2. `toplu=100` iken program 50. mesajda `kill -9` ile ölürse, istemciye "yazıldı" denmiş kaç mesaj kaybolabilir? Ödevdeki grup commit bonusunda bu sorun nasıl önlenmelidir? (İpucu: `OK`, `fsync`'ten **sonra** dönülmelidir.)
 3. İndeks dosyası neden `fsync` edilmiyor da yine de güvenli? Kafka da aynısını yapmaktadır.
 4. Segment boyutu 1 MB'ı geçince yeni bir `.log` dosyası açılmasını ekleyiniz (Kafka'da "log segment roll").
+
+---
+
+## Genel kültür: Kafka benzerliği
+
+Bu bölüm ödevin bir parçası değildir; ödevdeki tasarımın endüstride nerede karşılık bulduğunu
+göstermek için eklenmiştir.
+
+| Kafka | Bu ödev |
+|---|---|
+| Partition | Shard |
+| Replication factor | `R` |
+| Append-only log segmentleri | `metin.dat`, `vektor.dat`, `katalog.log` |
+| Açılışta CRC ile log kurtarma | Düğümün açılışta CRC + `ftruncate` yapması |
+| `mmap` edilen ofset indeksi | `mmap` edilen `vektor.dat` |
+| `acks=all` | `R` onay gelince `OK` |
+| Controller | Koordinatör ve shard haritası |
+| Tüketiciye `sendfile` ile sıfır kopya | Bonus: yeniden kopyalamada `sendfile` |
+
+Fark: Kafka her mesajda `fsync` yapmamakta; işletim sisteminin sayfa önbelleğine ve kopyalara
+güvenmektedir. Ödevde ise her kayıtta `fsync` zorunludur. Bunun bedeli örnek 01 ve 06'da ölçülmektedir.

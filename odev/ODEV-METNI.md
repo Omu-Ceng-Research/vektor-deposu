@@ -535,7 +535,7 @@ T2'deki "aynı sonuç" ölçütü, `sahte-embedder` deterministik olduğu için 
 
 ## 8. Ölçümler
 
-Tahmin değil ölçüm istenmektedir. Her ölçüm için README'de şunlar bulunmalıdır: kullanılan komut, makine bilgisi (işlemci, disk, işletim sistemi, Docker Desktop mı Linux mu), en az 3 tekrarın ortalaması ve **sonucun yorumu**.
+Tahmin değil ölçüm istenmektedir. M4 ve M5 bonus ölçümlerdir; M5 için `uygulama/` klasöründeki 01, 03 ve 05 numaralı örneklerden yararlanılabilmektedir. Her ölçüm için README'de şunlar bulunmalıdır: kullanılan komut, makine bilgisi (işlemci, disk, işletim sistemi, Docker Desktop mı Linux mu), en az 3 tekrarın ortalaması ve **sonucun yorumu**.
 
 **Tablo 7.** Ölçümler
 
@@ -545,6 +545,7 @@ Tahmin değil ölçüm istenmektedir. Her ölçüm için README'de şunlar bulun
 | M2 | Saniyedeki `Kaydet` sayısı: her kayıtta `fsync` ve `fsync` olmadan (yalnızca ölçüm için; teslim edilen kodda `fsync` zorunludur). `fsync`'siz sürümün neden kabul edilemeyeceğini açıklayınız. |
 | M3 | Bir düğüm 1.000 `Kaydet` ve 100 `Ara` isteği işlerken `strace -c -f` çıktısı. Hangi sistem çağrısı kaç kez yapılmıştır, neden? |
 | M4 | *(Bonus)* `ASK 10` süresi: 1, 3 ve 5 düğümle (her düğümde eşit sayıda kayıt). Scatter-gather beklentiyi karşılamakta mıdır? |
+| M5 | *(Bonus)* Hızlı disk G/Ç ve sıfır kopya. Aşağıdaki üç karşılaştırmadan en az ikisi yapılmalıdır: **(a)** `metin.dat` kaydının başlığı ve metni iki ayrı `write` ile ve tek `writev` ile; `fsync` yerine `fdatasync` ile (dosya önceden `fallocate` ile büyütülerek ve büyütülmeden). **(b)** M1'deki `mmap` aramasında `madvise(MADV_SEQUENTIAL)` ve `MADV_WILLNEED` ipucu verilerek ve verilmeden, soğuk ve sıcak önbellekte. **(c)** Bir düğümün `vektor.dat` dosyasının başka bir düğüme ham TCP ile aktarılması: `read`+`write` döngüsüyle ve `sendfile` ile; süre, çekirdek CPU süresi (`getrusage`) ve `strace -c` çağrı sayıları. Her karşılaştırmada farkın (ya da farkın çıkmamasının) nedeni açıklanmalıdır. |
 
 ## 9. Puanlama
 
@@ -574,6 +575,7 @@ Tahmin değil ölçüm istenmektedir. Her ölçüm için README'de şunlar bulun
 | **Grup commit:** Eşzamanlı `Kaydet` isteklerini tek bir `fsync` altında toplamak. `OK` sözü bozulmadan M2'deki verimin ne kadar arttığı ölçülmelidir. | +5 |
 | **Yeniden kopyalama:** 60 saniyeden uzun süre `OLU` kalan düğümün kayıtlarını diğer düğümlere kopyalayıp `R`'yi geri kazanmak. Dosya aktarımı düğümden düğüme ham TCP ve `sendfile(2)` ile yapılmalıdır. | +7 |
 | **Ölçüm M4** ve yorumu. | +3 |
+| **Ölçüm M5** (hızlı disk G/Ç ve sıfır kopya) ve yorumu. | +5 |
 
 ## 10. Çalışma takvimi ve iş bölümü
 
@@ -621,7 +623,7 @@ Her iki grup tipinde de şu işler **ortak** yürütülmektedir:
 
 - README: her üye kendi kısmının tasarım kararlarını ve ölçüm yorumlarını yazmaktadır.
 - Çok makineli prova ve laboratuvar demosu (T6): bütün üyeler kendi bilgisayarıyla katılmaktadır.
-- Bonuslar (grup commit, yeniden kopyalama): işini erken bitiren üye üstlenebilmektedir.
+- Bonuslar (grup commit, yeniden kopyalama, M4, M5): işini erken bitiren üye üstlenebilmektedir.
 - Kod incelemesi: her pull request, sahibi dışında en az bir üye tarafından incelenmelidir.
 
 ## 11. Teslim ve savunma
@@ -639,7 +641,7 @@ Her iki grup tipinde de şu işler **ortak** yürütülmektedir:
 
 2. Kurulum ve çalıştırma
 
-3. Ölçüm tablosu (M1–M3, varsa M4) ve yorumları
+3. Ölçüm tablosu (M1–M3, varsa M4 ve M5) ve yorumları
 
 4. Test sonuçları (T1–T5 çıktıları)
 
