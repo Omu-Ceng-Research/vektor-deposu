@@ -9,7 +9,7 @@
 //	go run ./go          # io.ReadFull ile doğru okuma
 //	go run ./go tekread  # YANLIŞ: tek Read — kaç bayt geldiğine bakınız
 //	go run ./go oldur    # SIGKILL + Wait
-//	go build -o ebeveyn-go ./go && strace -f -e trace=pipe2,clone,clone3,execve,kill,wait4 ./ebeveyn-go
+//	go build -o ebeveyn-go ./go && strace -f -e trace=pipe2,clone3,execve,pidfd_send_signal,waitid ./ebeveyn-go
 package main
 
 import (
@@ -32,7 +32,7 @@ func main() {
 	cmd := exec.Command("./cocuk")
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdinOku, stdoutYaz, os.Stderr
 	cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL} // ebeveyn ölürse çocuk da ölsün
-	if err := cmd.Start(); err != nil {                                // → clone + execve
+	if err := cmd.Start(); err != nil {                                // → clone3 + execve
 		panic(err)
 	}
 	stdinOku.Close() // ebeveyn kullanmadığı uçları kapatır
@@ -57,10 +57,10 @@ func main() {
 	}
 
 	if mod == "oldur" {
-		cmd.Process.Kill() // → kill(pid, SIGKILL)
+		cmd.Process.Kill() // → pidfd_send_signal(pidfd, SIGKILL) (Go 1.23+; eskilerde kill)
 	} else {
 		stdinYaz.Close() // stdin EOF → çocuk kendisi çıkar
 	}
-	err := cmd.Wait() // → wait4: zombi kalmasın
+	err := cmd.Wait() // → waitid(P_PIDFD) (Go 1.23+; eskilerde wait4): zombi kalmasın
 	fmt.Println("[ebeveyn] çocuk bitti:", cmd.ProcessState, err)
 }

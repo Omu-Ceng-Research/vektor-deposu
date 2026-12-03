@@ -77,7 +77,7 @@ func (e *Embedder) baslat() error {
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdinOku, stdoutYaz, os.Stderr
 	// Koordinatör (ebeveyn) ölürse çekirdek çocuğa SIGKILL göndermektedir (prctl PR_SET_PDEATHSIG).
 	cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL}
-	if err := cmd.Start(); err != nil { // → clone + execve
+	if err := cmd.Start(); err != nil { // → clone3 (CLONE_PIDFD) + execve
 		return fmt.Errorf("embedder başlatılamadı (%s): %w", e.komut[0], err)
 	}
 	// Çocuğa verilen uçlar ebeveynde kapatılmaktadır. Kapatılmasaydı, çocuk öldüğünde
@@ -87,7 +87,8 @@ func (e *Embedder) baslat() error {
 	e.cmd, e.yaz, e.oku, e.hazir = cmd, stdinYaz, stdoutOku, false
 	e.bitti = make(chan struct{})
 
-	// Çocuğun ölümü wait4 ile beklenmektedir; böylece zombi kalmamaktadır.
+	// Çocuğun ölümü beklenmektedir (Go 1.23+ Linux'ta waitid(P_PIDFD), eskilerde wait4);
+	// böylece zombi kalmamaktadır.
 	bitti := e.bitti
 	go func() {
 		durum := cmd.Wait()
@@ -123,7 +124,7 @@ func (e *Embedder) baslat() error {
 // oldur, çocuğu SIGKILL ile öldürmekte ve bitmesini beklemektedir. e.mu tutulurken çağrılmalıdır.
 func (e *Embedder) oldur() {
 	if e.cmd != nil && e.cmd.Process != nil {
-		e.cmd.Process.Kill() // → kill(pid, SIGKILL)
+		e.cmd.Process.Kill() // → pidfd_send_signal(pidfd, SIGKILL); eski Go/çekirdekte kill(pid, SIGKILL)
 		<-e.bitti
 	}
 	e.yaz.Close()
