@@ -651,7 +651,7 @@ Her iki grup tipinde de şu işler **ortak** yürütülmektedir:
 
 Teslimden sonra (tarihi ayrıca duyurulacaktır) T6 laboratuvarda çalıştırılmaktadır. Ardından her öğrenciye kendi yazdığı kısımdan sorular sorulmaktadır. Grup puanı her öğrenci için **0 ile 1 arasında bir savunma katsayısıyla** çarpılmaktadır.
 
-Yapay zekâ araçlarını kullanmak serbesttir. Ancak savunmada kodunuzun her satırını ve her ölçümün nedenini açıklayabilmeniz beklenmektedir. Savunmada sorulabilecek sorulara örnekler:
+Savunmada kodunuzun her satırını ve her ölçümün nedenini açıklayabilmeniz beklenmektedir. Savunmada sorulabilecek sorulara örnekler:
 
 - `strace` çıktısında `Kaydet` isteği sırasında yapılan `fsync` çağrısını gösteriniz.
 - `fsync`'i `write`'tan önce yapsaydınız ne olurdu?
