@@ -6,7 +6,7 @@ Bu dosya [ödev metninin](ODEV-METNI.md) özetidir; ayrıntılar ve kurallar öd
 Her adımın yanında, o adımdaki sistem çağrılarını gösteren [uygulama örneği](../uygulama/README.md)
 belirtilmiştir.
 
-![](sekiller/01-genel-mimari.png)
+![](sekiller/01-genel-mimari-akis.png)
 
 Sistemde beş tür program bulunmaktadır:
 
