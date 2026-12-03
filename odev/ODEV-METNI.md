@@ -68,6 +68,10 @@ Modeller, küme altyapısı (düğümlerin kümeye katılması, kalp atışları
 
 > **Ödeve ilham olan başarı hikâyeleri:** [Qdrant](https://qdrant.tech), [Milvus](https://milvus.io) ve [Weaviate](https://weaviate.io) gibi vektör veritabanları; küme üyeliği için [Hazelcast](https://hazelcast.com), [Coherence](https://coherence.community) ve [Terracotta](https://www.terracotta.org). Weaviate ve Milvus'un önemli kısımları Go ile yazılmıştır.
 
+> [!CAUTION]
+> ## ⚠️ UYARI ❗
+> **Üretken yapay zekâ veya bir başka sebeple, teslim edilen ödevin istenen bölümlerinin raporda veya savunmada izah edilememesi durumunda, ödev çalışsa dahi puanlama yapılmayacaktır.**
+
 ## 2. Sistemin genel görünümü
 
 ![](sekiller/01-genel-mimari.png)
