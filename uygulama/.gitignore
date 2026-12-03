@@ -1,0 +1,13 @@
+# make ile üretilen çalıştırılabilir dosyalar
+01-yazma-fsync/yaz
+01-yazma-fsync/yaz-go
+02-kurtarma/kurtar
+02-kurtarma/kurtar-go
+03-mmap-arama/ara
+03-mmap-arama/ara-go
+04-pipe-cocuk/cocuk
+04-pipe-cocuk/ebeveyn
+04-pipe-cocuk/ebeveyn-go
+05-sifir-kopya/kopya
+05-sifir-kopya/kopya-go
+06-mini-kafka/kafka-go

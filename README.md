@@ -6,6 +6,9 @@ anlatılmaktadır. Bu dosyada yalnızca şablonun nasıl çalıştırıldığı 
 
 ### 📄 [Ödev metni için tıklayınız](odev/ODEV-METNI.md)
 
+- [Ödevin akışı: bir cümle sisteme nasıl girer, bir soru nasıl cevaplanır?](odev/ODEV-AKISI.md)
+- [Uygulama: ödevdeki sistem çağrılarının C ve Go örnekleri](uygulama/README.md)
+
 Şablon ilk günden uçtan uca çalışmaktadır: küme kurulmakta, masallar yüklenmekte,
 sorular anlamca aranmakta ve dil modeli cevap üretmektedir. Ancak kayıtlar yalnızca
 bellekte ve tek kopya tutulmaktadır; bir düğüm `kill -9` ile öldürüldüğünde kayıtlar
