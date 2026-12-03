@@ -568,7 +568,11 @@ Tahmin değil ölçüm istenmektedir. M4 ve M5 bonus ölçümlerdir; M5 için `u
 | Mimari ve tasarım kararları, ölçüm tablosu, iş bölümü, GitHub Projects'te görev takibi | 10 |
 | **Toplam** | **100** |
 
-#### Bonus (en fazla +15)
+Tablo 8'deki puanlar grubun puanıdır. Her üyenin puanı, raporda kendi kısmı için yazdığı açıklamalara ve savunmadaki açıklamalarına göre ayrıca belirlenmektedir (bkz. 11.2); bu nedenle aynı gruptaki üyeler **farklı puanlar** alabilmektedir.
+
+#### Bonus
+
+Bonus puanlar ana puana eklenmektedir; bu nedenle bir öğrencinin aldığı puan 100'ü geçebilmektedir.
 
 | **Bonus** | **Puan** |
 |---|---|
@@ -649,7 +653,7 @@ Her iki grup tipinde de şu işler **ortak** yürütülmektedir:
 
 ### 11.2 Laboratuvar demosu ve bireysel savunma
 
-Teslimden sonra (tarihi ayrıca duyurulacaktır) T6 laboratuvarda çalıştırılmaktadır. Ardından her öğrenciye kendi yazdığı kısımdan sorular sorulmaktadır. Grup puanı her öğrenci için **0 ile 1 arasında bir savunma katsayısıyla** çarpılmaktadır.
+Teslimden sonra (tarihi ayrıca duyurulacaktır) T6 laboratuvarda çalıştırılmaktadır. Ardından her öğrenciye kendi yazdığı kısımdan sorular sorulmaktadır. Grup puanı her öğrenci için **0 ile 1 arasında bir savunma katsayısıyla** çarpılmaktadır. Katsayı, öğrencinin raporda ve savunmada kendi kısmını ne kadar açıklayabildiğine göre her üye için ayrı belirlenmektedir; aynı gruptaki üyeler bu nedenle farklı puanlar alabilmektedir.
 
 Savunmada kodunuzun her satırını ve her ölçümün nedenini açıklayabilmeniz beklenmektedir. Savunmada sorulabilecek sorulara örnekler:
 
