@@ -70,7 +70,7 @@ func (u *Uyelik) Baslat() error {
 		}
 	}
 	for {
-		if err := u.katil(); err == nil {
+		if err := u.uyeOl(); err == nil {
 			break
 		} else {
 			logf("koordinatöre (%s) katılınamadı, 1 sn sonra tekrar denenecek: %v", u.koordinatorAdres, err)
@@ -81,10 +81,10 @@ func (u *Uyelik) Baslat() error {
 	return nil
 }
 
-func (u *Uyelik) katil() error {
+func (u *Uyelik) uyeOl() error {
 	ctx, iptal := context.WithTimeout(context.Background(), 2*time.Second)
 	defer iptal()
-	c, err := u.koord.Katil(ctx, &kumepb.KatilIstek{DugumId: u.ID(), Adres: u.ilanAdres})
+	c, err := u.koord.UyeOl(ctx, &kumepb.UyeOlIstek{DugumId: u.ID(), Adres: u.ilanAdres})
 	if err != nil {
 		return err
 	}
@@ -119,9 +119,9 @@ func (u *Uyelik) kalpAtisiDongusu() {
 			logf("kalp atışı gönderilemedi: %v", err)
 			continue
 		}
-		if c.YenidenKatil {
+		if c.YenidenUyeOl {
 			logf("koordinatör bu düğümü tanımıyor, yeniden katılınıyor")
-			if err := u.katil(); err != nil {
+			if err := u.uyeOl(); err != nil {
 				logf("yeniden katılınamadı: %v", err)
 			}
 			continue

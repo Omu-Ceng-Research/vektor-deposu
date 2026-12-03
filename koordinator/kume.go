@@ -37,7 +37,7 @@ type uyeKaydi struct {
 }
 
 // Kume, kumepb.KoordinatorServer arayüzünü gerçekleştirmektedir: düğümler
-// Katil ile kümeye girmekte, KalpAtisi ile canlı olduklarını bildirmektedir.
+// UyeOl ile kümeye girmekte, KalpAtisi ile canlı olduklarını bildirmektedir.
 // 6 saniye kalp atışı gelmeyen düğüm OLU sayılmaktadır; kalp atışı yeniden
 // gelirse CANLI olmaktadır.
 //
@@ -76,7 +76,7 @@ func YeniKume(klasor string) (*Kume, error) {
 	return k, nil
 }
 
-func (k *Kume) Katil(ctx context.Context, r *kumepb.KatilIstek) (*kumepb.KatilCevap, error) {
+func (k *Kume) UyeOl(ctx context.Context, r *kumepb.UyeOlIstek) (*kumepb.UyeOlCevap, error) {
 	k.mu.Lock()
 	id := r.DugumId
 	if id == 0 {
@@ -110,7 +110,7 @@ func (k *Kume) Katil(ctx context.Context, r *kumepb.KatilIstek) (*kumepb.KatilCe
 		log.Printf("dugum-%d kümeye katıldı (%s)", id, r.Adres)
 	}
 	k.tabloBas()
-	return &kumepb.KatilCevap{DugumId: id, Uyeler: k.pbListe()}, nil
+	return &kumepb.UyeOlCevap{DugumId: id, Uyeler: k.pbListe()}, nil
 }
 
 func (k *Kume) KalpAtisi(ctx context.Context, r *kumepb.KalpAtisiIstek) (*kumepb.KalpAtisiCevap, error) {
@@ -118,7 +118,7 @@ func (k *Kume) KalpAtisi(ctx context.Context, r *kumepb.KalpAtisiIstek) (*kumepb
 	u, ok := k.uyeler[r.DugumId]
 	if !ok {
 		k.mu.Unlock()
-		return &kumepb.KalpAtisiCevap{YenidenKatil: true}, nil
+		return &kumepb.KalpAtisiCevap{YenidenUyeOl: true}, nil
 	}
 	geriDondu := !u.Canli
 	u.Canli, u.sonGorulme, u.KayitSayisi = true, time.Now(), r.KayitSayisi

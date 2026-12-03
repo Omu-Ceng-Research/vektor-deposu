@@ -15,7 +15,7 @@ service Koordinator {
   // Düğüm kümeye katılmaktadır. İlk katılımda dugum_id = 0 gönderilir ve
   // koordinatör kalıcı bir kimlik verir; düğüm bu kimliği veri klasöründe
   // saklar ve yeniden başladığında aynı kimlikle katılır.
-  rpc Katil(KatilIstek) returns (KatilCevap);
+  rpc UyeOl(UyeOlIstek) returns (UyeOlCevap);
 
   // Her 2 saniyede bir gönderilmektedir. Cevapta güncel üye listesi döner.
   rpc KalpAtisi(KalpAtisiIstek) returns (KalpAtisiCevap);
@@ -28,12 +28,12 @@ message Uye {
   uint64 kayit_sayisi = 4; // düğümün son kalp atışında bildirdiği kayıt sayısı
 }
 
-message KatilIstek {
+message UyeOlIstek {
   uint32 dugum_id = 1; // 0: ilk katılım
   string adres = 2;
 }
 
-message KatilCevap {
+message UyeOlCevap {
   uint32 dugum_id = 1;
   repeated Uye uyeler = 2;
 }
@@ -45,7 +45,7 @@ message KalpAtisiIstek {
 
 message KalpAtisiCevap {
   repeated Uye uyeler = 1;
-  bool yeniden_katil = 2; // koordinatör düğümü tanımıyorsa (ör. yeniden başladıysa)
+  bool yeniden_uye_ol = 2; // koordinatör düğümü tanımıyorsa (ör. yeniden başladıysa)
 }
 
 // ---------------------------------------------------------------- düğüm

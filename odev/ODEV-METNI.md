@@ -214,7 +214,7 @@ proto/kume.proto (özet):
 
 ```
 service Koordinator {                       // düğüm → koordinatör (hazır)
-  rpc Katil(KatilIstek) returns (KatilCevap);
+  rpc UyeOl(UyeOlIstek) returns (UyeOlCevap);
   rpc KalpAtisi(KalpAtisiIstek) returns (KalpAtisiCevap);
 }
  
