@@ -16,7 +16,7 @@ Sistemde beş tür program bulunmaktadır:
 | **Koordinatör** | Küme makinesi B | Embedder ile **pipe**; düğümlerle **gRPC** (7001 ve 7100+); dil modeliyle **HTTP** (8081) |
 | **Embedder** (embedding modeli) | Koordinatörün **çocuk process'i** | Yalnızca koordinatörle, iki pipe üzerinden |
 | **Depolama düğümleri** | Küme makineleri B, C, D | Koordinatörle gRPC; veriyi kendi diskine yazar |
-| **Dil modeli** (llama.cpp) | Makine A (ekran kartı en iyi olan) | Kimseye bağlanmaz; koordinatörün HTTP isteklerine cevap verir |
+| **Dil modeli** (llama.cpp) | Grubun bilgisayarlarından biri (makine A, belleği en fazla olan) | Kimseye bağlanmaz; koordinatörün HTTP isteklerine cevap verir |
 
 > **Sık yapılan yanlış:** Kullanıcı soruyu dil modeline sormaz; **koordinatöre** sorar. Embedding
 > modeli ile cevap üreten dil modeli **iki ayrı modeldir**. Dil modeli masalı bilmez, depoya

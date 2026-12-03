@@ -167,9 +167,13 @@ Makineler iki türe ayrılmaktadır:
 | Dil modeli makinesi | 1 | llama.cpp sunucusu (port 8081) | `scripts/dil-modeli.sh` |
 | Küme makineleri | en az 1 | koordinatör (yalnızca birinde, port 7000/7001) ve düğümler (port 7101–7109) | `scripts/kume-makinesi.sh` |
 
-**Dil modeli makinesi olarak ekran kartı en iyi olan (tercihen NVIDIA) bilgisayar
-seçiniz.** Ekran kartı olmayan gruplarda belleği en fazla olan bilgisayar
-seçilmelidir. Grup sayısına göre dağılım şöyledir:
+**Her grup dil modelini kendi bilgisayarlarından birinde çalıştırmaktadır;** bölüm
+tarafından ortak bir dil modeli sunucusu verilmemektedir. Ekran kartı
+gerekmemektedir: Qwen3.5-4B (`orta`) yalnızca işlemciyle de çalışmaktadır (dizüstü
+bir işlemcide bir cevap yaklaşık 10–30 saniye). **Dil modeli makinesi olarak belleği
+en fazla olan (en az 8 GB) bilgisayarı seçiniz.** Grupta NVIDIA ekran kartlı bir
+bilgisayar varsa o seçilip 9B modeli (`buyuk --gpu`) kullanılabilmektedir. Grup
+sayısına göre dağılım şöyledir:
 
 | Grup | Dil modeli makinesi | Küme makineleri |
 |---|---|---|
@@ -180,18 +184,11 @@ Dil modeli makinesi de isterse düğüm çalıştırabilmektedir (düğümler az
 kullanmaktadır). Bütün makineler aynı ağda olmalı ve güvenlik duvarı ilgili
 portlara izin vermelidir.
 
-> **Bölüm sunucusu:** Bölümde 9B parametreli dil modelini çalıştıracak sunucunun
-> hazırlık süreci henüz tamamlanmamıştır. Sunucunun makine bilgileri önümüzdeki
-> hafta paylaşılacaktır. O zamana kadar her grup kendi dil modeli makinesini
-> kullanmalıdır; sunucu açıldığında koordinatöre yalnızca sunucunun adresi
-> verilecektir (`kume-makinesi.sh koordinator <sunucu-IP>`), kodda değişiklik
-> gerekmemektedir.
-
 ### 7.1 Dil modeli makinesi
 
 ```bash
 bash scripts/dil-modeli.sh kucuk         # Qwen3.5-0.8B, indirme yok, ~1,5 GB RAM
-bash scripts/dil-modeli.sh orta          # Qwen3.5-4B, ~3 GB bir kez indirilir, ~4 GB RAM
+bash scripts/dil-modeli.sh orta          # Qwen3.5-4B, ~3 GB bir kez indirilir, ~4 GB RAM (önerilen)
 bash scripts/dil-modeli.sh buyuk --gpu   # Qwen3.5-9B, ~5,7 GB, NVIDIA ekran kartıyla
 ```
 

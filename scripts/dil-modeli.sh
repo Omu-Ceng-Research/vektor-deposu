@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # DİL MODELİ MAKİNESİ
 #
-# Grubun ekran kartı en iyi olan makinesi dil modeline ayrılmaktadır. Bu script modeli
+# Grubun bilgisayarlarından biri (belleği en fazla olan; varsa NVIDIA ekran kartlı olan)
+# dil modeline ayrılmaktadır. Bu script modeli
 # (gerekirse) indirmekte, llama.cpp sunucusunu bir konteynerde başlatmakta ve
 # laboratuvar ağındaki diğer makinelere 8081 portundan açmaktadır. Koordinatör
 # ANSWER komutunda bu sunucuya HTTP ile bağlanmaktadır.

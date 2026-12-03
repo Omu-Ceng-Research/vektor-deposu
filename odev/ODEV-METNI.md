@@ -281,7 +281,7 @@ Sahte embedder deterministiktir: aynı metin her zaman aynı vektörü vermekted
 
 ### 3.5 Dil modeli ile cevap üretme (ANSWER)
 
-`ANSWER <k> <soru>` komutu önce `ASK` ile en yakın `k` cümleyi bulmakta, sonra bu cümleleri **BAĞLAM** olarak, soruyla birlikte dil modeline vermektedir. Model (Qwen3.5-0.8B, llama.cpp) ayrı bir konteynerde çalışmakta, koordinatör onunla HTTP üzerinden (OpenAI uyumlu `/v1/chat/completions`) konuşmaktadır. Bu yönteme *retrieval-augmented generation* (RAG) denmektedir. `ANSWER` tamamen hazırdır; Görev A ve B doğru çalıştığında kendiliğinden doğru bağlamı almaktadır. Grupta dil modeli ayrı bir bilgisayarda, daha büyük bir modelle (Qwen3.5-4B ya da 9B) de çalıştırılabilmektedir (bkz. 3.7).
+`ANSWER <k> <soru>` komutu önce `ASK` ile en yakın `k` cümleyi bulmakta, sonra bu cümleleri **BAĞLAM** olarak, soruyla birlikte dil modeline vermektedir. Model (Qwen3.5-0.8B, llama.cpp) ayrı bir konteynerde çalışmakta, koordinatör onunla HTTP üzerinden (OpenAI uyumlu `/v1/chat/completions`) konuşmaktadır. Bu yönteme *retrieval-augmented generation* (RAG) denmektedir. `ANSWER` tamamen hazırdır; Görev A ve B doğru çalıştığında kendiliğinden doğru bağlamı almaktadır. Grupta dil modeli, grubun kendi bilgisayarlarından birinde ve daha büyük bir modelle (Qwen3.5-4B; NVIDIA ekran kartı varsa 9B) çalıştırılmaktadır (bkz. 3.7).
 
 ![](sekiller/06-answer-akisi.png)
 
@@ -308,7 +308,7 @@ Her gruba kendi masalı `grup-NN.txt` dosyası olarak ayrıca verilmektedir. Mas
 
 Gruplar 3–4 kişiden oluşmaktadır; sistem **en az iki bilgisayarda** çalıştırılmaktadır. Bilgisayarlar iki türe ayrılmaktadır: **dil modeli makinesi** yalnızca llama.cpp sunucusunu (port 8081), **küme makineleri** ise koordinatörü (yalnızca birinde, port 7000/7001) ve depolama düğümlerini (port 7101–7109) çalıştırmaktadır. Her iki tür için şablonda hazır script bulunmaktadır.
 
-> **Önemli:** Dil modeli makinesi olarak grubun **ekran kartı en iyi olan** (tercihen NVIDIA) bilgisayarını seçiniz. Ekran kartı olmayan gruplarda belleği en fazla olan bilgisayar seçilmelidir.
+> **Önemli:** Her grup dil modelini **kendi bilgisayarlarından birinde** çalıştırmaktadır; bölüm tarafından ortak bir dil modeli sunucusu verilmemektedir. Ekran kartı gerekmemektedir: Qwen3.5-4B (`orta`) yalnızca işlemciyle de çalışmaktadır (dizüstü bir işlemcide bir cevap yaklaşık 10–30 saniye sürmektedir). Dil modeli makinesi olarak grubun **belleği en fazla olan** (en az 8 GB) bilgisayarını seçiniz. Grupta NVIDIA ekran kartlı bir bilgisayar varsa o bilgisayarı seçip 9B modelini (`buyuk --gpu`) kullanabilirsiniz.
 
 **Tablo 4.** Grupta makine dağılımı
 
@@ -325,7 +325,7 @@ Makine A, dil modeli (IP'si 10.0.0.7):
 
 ```
 bash scripts/dil-modeli.sh kucuk           # Qwen3.5-0.8B, indirme yok, ~1,5 GB RAM
-bash scripts/dil-modeli.sh orta            # Qwen3.5-4B, ~3 GB bir kez indirilir, ~4 GB RAM
+bash scripts/dil-modeli.sh orta            # Qwen3.5-4B, ~3 GB bir kez indirilir, ~4 GB RAM (önerilen)
 bash scripts/dil-modeli.sh buyuk --gpu     # Qwen3.5-9B, ~5,7 GB, NVIDIA ekran kartıyla
 ```
 
@@ -344,8 +344,6 @@ bash scripts/kume-makinesi.sh dugum 10.0.0.5 2         # 2. terminal: dugum-122
 ```
 
 Her düğüm ayrı bir terminalde çalışmaktadır. Düğümün adı makinenin IP'sinin son sayısından ve düğüm numarasından oluşmakta, aynı komut tekrar çalıştırıldığında düğüm aynı kimlikle ve aynı veri klasörüyle kümeye dönmektedir. Düğümün **dinlediği adres** (`-dinle`) ile **ilan ettiği adres** (`-ilan`) bu durumda farklıdır: konteyner kendi içinde `0.0.0.0:7100` adresini dinlemekte, diğerlerine ise bilgisayarın ağdaki IP'sini ve dışarıya açılan portu (ör. `10.0.0.12:7101`) ilan etmektedir. Bütün komutlar ve Windows/WSL ayrıntıları şablonun README dosyasında (bölüm 7) anlatılmaktadır.
-
-> **Bölüm sunucusu:** Bölümde 9B parametreli dil modelini çalıştıracak sunucunun hazırlık süreci henüz tamamlanmamıştır. Sunucunun makine bilgileri önümüzdeki hafta paylaşılacaktır. O zamana kadar her grup kendi dil modeli makinesini kullanmalıdır; sunucu açıldığında koordinatöre yalnızca sunucunun adresi verilecektir, kodda değişiklik gerekmemektedir.
 
 ## 4. İstemci protokolü
 
