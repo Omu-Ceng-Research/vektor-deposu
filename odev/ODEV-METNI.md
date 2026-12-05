@@ -302,7 +302,7 @@ ANSWER Aldo Valt, Edric Holt'un atının adı "Kral Aldren" idi.
 
 ### 3.6 Masallar
 
-Her gruba kendi masalı `grup-NN.txt` dosyası olarak ayrıca verilmektedir. Masallar uydurma bir masal dünyasında geçmektedir; her satırda tek cümle vardır (49–50 cümle) ve dosya doğrudan `yukle.sh` ile yüklenebilmektedir. Masallar gruplar arasında farklıdır. Masalınız gelene kadar şablondaki `veri/ornek-masal.txt` kullanılabilir; örnek sorular ve beklenen cevaplar `veri/ornek-sorular.txt` dosyasındadır. Sorular masaldaki kelimeleri bilerek birebir tekrar etmemektedir (masalda "hazine", soruda "en değerli eşya"); böylece aramanın anlam üzerinden yapıldığı görülmektedir.
+Her gruba kendi masalı `grup-NN.txt` dosyası olarak ayrıca verilmektedir. Masallar uydurma bir masal dünyasında geçmektedir; her satırda tek cümle vardır (49–50 cümle) ve dosya doğrudan `yukle.sh` ile yüklenebilmektedir. Masallar gruplar arasında farklıdır. Masalınız gelene kadar şablondaki `veri/ornek-masal.txt` kullanılabilir; örnek sorular ve beklenen cevaplar `veri/ornek-sorular.txt` dosyasındadır. Sorular masaldaki kelimeleri bilerek birebir tekrar etmemektedir (masalda "hazine", soruda "en değerli eşya"); böylece aramanın anlam üzerinden yapıldığı görülmektedir. Bütün sorular `yuk soru-testi` komutuyla tek seferde sorulabilmektedir; hazır `BellekDepo` ile alınan sonuç dosyanın başında yazmaktadır ve kendi kodunuzla da aynı sonuç alınmalıdır.
 
 ### 3.7 Grupta çok makineli çalıştırma
 
@@ -535,7 +535,7 @@ T2'deki "aynı sonuç" ölçütü, `sahte-embedder` deterministik olduğu için 
 
 ## 8. Ölçümler
 
-Tahmin değil ölçüm istenmektedir. M4 ve M5 bonus ölçümlerdir; M5 için `uygulama/` klasöründeki 01, 03 ve 05 numaralı örneklerden yararlanılabilmektedir. Her ölçüm için README'de şunlar bulunmalıdır: kullanılan komut, makine bilgisi (işlemci, disk, işletim sistemi, Docker Desktop mı Linux mu), en az 3 tekrarın ortalaması ve **sonucun yorumu**.
+Tahmin değil ölçüm istenmektedir. M4 ve M5 bonus ölçümlerdir; M5 için `uygulama/` klasöründeki 01, 03 ve 05 numaralı örneklerden yararlanılabilmektedir. Yük üretmek, gecikme ölçmek, bir düğümün sistem çağrılarını saymak ve bir dosyayı sayfa önbelleğinden atmak için hazır araçlar (`yuk`, `strace-dugum.sh`, `onbellek`) verilmektedir; kullanımları şablonun README dosyasında (bölüm 4.1) anlatılmaktadır. Her ölçüm için README'de şunlar bulunmalıdır: kullanılan komut, makine bilgisi (işlemci, disk, işletim sistemi, Docker Desktop mı Linux mu), en az 3 tekrarın ortalaması ve **sonucun yorumu**.
 
 **Tablo 7.** Ölçümler
 
@@ -678,6 +678,10 @@ Savunmada kodunuzun her satırını ve her ölçümün nedenini açıklayabilmen
 | Düğüm eklemek | `docker compose up -d --scale dugum=8` |
 | Düğüm öldürmek / başlatmak | `docker kill -s KILL vektor-deposu-dugum-3`  ·  `docker start vektor-deposu-dugum-3` |
 | strace | `docker compose exec --index 3 dugum sh -c 'strace -f -p $(pidof dugum)'` |
+| strace özeti (M3) | `bash scripts/strace-dugum.sh 3 yuk ekle -n 1000 -es 1` |
+| Yük ve gecikme ölçümü | `docker compose exec koordinator yuk ekle -n 10000 -es 8`  ·  `… yuk sor -n 100 -k 10` |
+| Soğuk önbellek | `docker compose exec --index 3 dugum onbellek bosalt /veri/dugum-3/vektor.dat` |
+| Soru testi | `docker compose exec koordinator yuk soru-testi /kod/veri/ornek-sorular.txt` |
 | Docker'sız küme | `bash scripts/yerel-kume.sh 3 disk`  ·  `bash scripts/yerel-kume.sh durdur` |
 | Her şeyi silmek | `docker compose down -v` |
 

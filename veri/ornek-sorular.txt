@@ -1,22 +1,45 @@
+# Örnek masal (ornek-masal.txt) için sorular. Biçim: soru<TAB>beklenen[<TAB>kanıt]
+# "a|b": a ya da b kabul edilmektedir. Kanıt verilmezse ASK sonuçlarında beklenen ifade aranmaktadır.
+# Çalıştırınız:  docker compose exec koordinator yuk soru-testi /kod/veri/ornek-sorular.txt
+#                docker compose exec koordinator yuk soru-testi -answer /kod/veri/ornek-sorular.txt
+#
+# Gerçek embedding modeli (EMBEDDER=model-embedder) ve hazır BellekDepo ile beklenen sonuç:
+# ASK, hem k=5 hem k=10 ile 21 / 25. Kendi DiskDepo ve ShardYerlesim kodunuzla da
+# aynı sayılar ve aynı sıralar alınmalıdır; farklıysa arama ya da birleştirme hatalıdır.
+#
+# 1. Doğrudan sorular: cevap masaldaki tek bir cümlede yazmaktadır.
 Edric Holt'un atının adı neydi?	Fırtına
-Edric Holt kaç yaşındaydı?	on yedi
-Edric Holt kiminle nişanlıydı?	Şarkıcı Avella
+Edric Holt kaç yaşındaydı?	on yedi|17
+Edric Holt kiminle nişanlıydı?	Avella
 Kestrin kasabasının en değerli eşyası neydi?	kırk düğümlü beyaz kuşak
 Değerli eşyayı hangi usta yapmıştı?	Corwen
-Eşyanın üzerinde hangi işaretler vardı?	kırk çiçek
-Değerli eşyayı kim çaldı?	kara büyücü Draven
+Eşyanın üzerinde hangi işaretler vardı?	kırk çiçek|40 çiçek
+Değerli eşyayı kim çaldı?	Draven
 Hırsızlık hangi mevsimde oldu?	kış
 Çalınan eşya nereye götürüldü?	Draknor Kalesi
-Edric Holt yola kaç kişiyle çıktı?	beş yol arkadaşı
-Yolculuk ne kadar sürdü?	on dört gün
-Dağda yol gösteren hayvan hangisiydi?	kara kuzgun
+Edric Holt yola kaç kişiyle çıktı?	beş yol arkadaşı|5 yol arkadaşı
+Yolculuk ne kadar sürdü?	on dört gün|14 gün
 Gizli geçidin adı neydi?	Taş Merdiven
 Nehrin kıyısındaki yaşlı kadın kimdi?	Brigid
 Bilmecenin cevabı neydi?	gölge
-Yaşlı kadın kahramana hangi armağanı verdi?	küçük bir bronz ayna
-Edric Holt hangi silahı kullandı?	yay
-Eşya kalede nerede saklanıyordu?	kırk kilitli demir sandık
-Dönüşü kutlamak için ne yakıldı?	yetmiş şenlik ateşi
-Düğün kaç gün sürdü?	yedi gün
+Eşya kalede nerede saklanıyordu?	demir sand	kilitli demir
+Düğün kaç gün sürdü?	yedi gün|7 gün
 Bu hikâyeyi ilk kim anlattı?	Emmet
 Kral Aldren Edric Holt'a hangi unvanı verdi?	Kuzey Muhafızı
+
+# 2. Basit çıkarım soruları: cevap masalda yazmamakta, bir cümledeki bilgiden çıkarılmaktadır.
+#    Üçüncü sütun, ASK'in getirmesi gereken cümlede geçen ifadedir. Bu sorular dil modeli
+#    (Qwen3.5-4B) ile denenmiş ve doğru cevaplanmıştır. Daha zor çıkarımlarda (ör. çarpma,
+#    birden çok cümleyi birleştirme) model yanılabilmektedir; ANSWER'ın doğruluğu ödevde
+#    puanlanmamaktadır.
+Edric Holt ile birlikte yola çıkanlar dahil toplam kaç kişi yola çıktı?	altı|6	beş yol arkadaşı
+Edric Holt'un nişanlısının babası kimdi?	Hollis	Hollis
+Hazinedeki düğüm sayısı ile üzerine işlenen çiçek sayısının toplamı kaçtır?	seksen|80	kırk çiçek
+
+# 3. Embedding'in zorlandığı sorular: soru masaldan çok farklı kelimelerle sorulmaktadır
+#    ("hayvan" ↔ "kuzgun", "armağan" ↔ "ayna"). Hazır BellekDepo ile bile doğru cümle ilk 10
+#    sonuca girmemektedir. Anlamsal aramanın sınırını göstermek için bırakılmıştır.
+Dağda yol gösteren hayvan hangisiydi?	kara kuzgun
+Yaşlı kadın kahramana hangi armağanı verdi?	bronz ayna
+Edric Holt hangi silahı kullandı?	yay
+Dönüşü kutlamak için ne yakıldı?	yetmiş şenlik ateşi|70 şenlik ateşi|şenlik ateşi
