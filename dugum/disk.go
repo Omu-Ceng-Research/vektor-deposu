@@ -49,16 +49,72 @@ import (
 
 type DiskDepo struct {
 	klasor string
-	// TODO: açık dosyalar, id → ofset haritası, mmap edilmiş bölge, kilitler...
-}
+	mu sync.RWMutex
 
+	metinDosya  *os.File
+	vektorDosya *os.File
+
+	metinBoyut int64
+
+	ofset map[uint64]int64
+
+	harita []byte
+	vsayi  int}
 // AcDiskDepo, klasördeki dosyaları açmakta (yoksa oluşturmakta), kurtarma
 // adımlarını uygulamakta ve depoyu kullanıma hazırlamaktadır.
-func AcDiskDepo(klasor string) (*DiskDepo, error) {
-	// TODO
-	return nil, ErrYapilmadi
-}
 
+func AcDiskDepo(klasor string) (*DiskDepo, error) {
+	//  Klasör yoksa oluştur
+	if err := os.MkdirAll(klasor, 0o755); err != nil {
+		return nil, fmt.Errorf("klasör oluşturulamadı: %w", err)
+	}
+
+	//  Dosyaları aç
+	flags := os.O_RDWR | os.O_CREATE | os.O_APPEND
+
+	mf, err := os.OpenFile(filepath.Join(klasor, "metin.dat"), flags, 0o644)
+	if err != nil {
+		return nil, fmt.Errorf("metin.dat açılamadı: %w", err)
+	}
+	vf, err := os.OpenFile(filepath.Join(klasor, "vektor.dat"), flags, 0o644)
+	if err != nil {
+		mf.Close()
+		return nil, fmt.Errorf("vektor.dat açılamadı: %w", err)
+	}
+
+	// Klasörü fsync et
+	if err := klasoruSenkronla(klasor); err != nil {
+		mf.Close()
+		vf.Close()
+		return nil, err
+	}
+
+	// Yapıyı doldur
+	d := &DiskDepo{
+		klasor:      klasor,
+		metinDosya:  mf,
+		vektorDosya: vf,
+		ofset:       make(map[uint64]int64),
+	}
+
+	// Dosyanın boyutunu al
+	bilgi, err := mf.Stat()
+	if err != nil {
+		d.Kapat()
+		return nil, err
+	}
+	d.metinBoyut = bilgi.Size()
+
+	return d, nil
+}
+func klasoruSenkronla(klasor string) error {
+	k, err := os.Open(klasor)
+	if err != nil {
+		return err
+	}
+	defer k.Close()
+	return k.Sync()
+}
 func (d *DiskDepo) Kaydet(id uint64, metin string, v []byte) error {
 	// TODO
 	return ErrYapilmadi
@@ -75,11 +131,26 @@ func (d *DiskDepo) Ara(sorgu []float32, k int) ([]vektor.Sonuc, error) {
 }
 
 func (d *DiskDepo) Sayi() int {
-	// TODO
-	return 0
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	return len(d.ofset)
 }
 
 func (d *DiskDepo) Kapat() error {
-	// TODO: munmap, close
-	return nil
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	var ilkHata error
+	if d.metinDosya != nil {
+		if err := d.metinDosya.Close(); err != nil && ilkHata == nil {
+			ilkHata = err
+		}
+		d.metinDosya = nil
+	}
+	if d.vektorDosya != nil {
+		if err := d.vektorDosya.Close(); err != nil && ilkHata == nil {
+			ilkHata = err
+		}
+		d.vektorDosya = nil
+	}
+	return ilkHata
 }
