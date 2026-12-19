@@ -40,6 +40,10 @@ package dugum
 // hash/crc32, sync. Hazır veritabanı kütüphanesi kullanılamaz.
 
 import (
+	"fmt"				  // Errorf
+	"os"				  // OpenFile,MkdirAll,File
+	"path/filepath"		  // Join
+	"sync"                // RWMutex
 	"vektordeposu/vektor" // Sonuc
 )
 
