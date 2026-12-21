@@ -40,7 +40,9 @@ package dugum
 // hash/crc32, sync. Hazır veritabanı kütüphanesi kullanılamaz.
 
 import (
+	"encoding/binary" // LittleEndian
 	"fmt"				  // Errorf
+	"encoding/binary" // LittleEndian
 	"os"				  // OpenFile,MkdirAll,File
 	"path/filepath"		  // Join
 	"sync"                // RWMutex
@@ -53,7 +55,7 @@ type DiskDepo struct {
 
 	metinDosya  *os.File
 	vektorDosya *os.File
-
+	vektorBoyut int64
 	metinBoyut int64
 
 	ofset map[uint64]int64
@@ -104,7 +106,12 @@ func AcDiskDepo(klasor string) (*DiskDepo, error) {
 		return nil, err
 	}
 	d.metinBoyut = bilgi.Size()
-
+	vbilgi, err := vf.Stat()
+	if err != nil {
+		d.Kapat()
+		return nil, err
+	}
+	d.vektorBoyut = vbilgi.Size()
 	return d, nil
 }
 func klasoruSenkronla(klasor string) error {
@@ -116,8 +123,60 @@ func klasoruSenkronla(klasor string) error {
 	return k.Sync()
 }
 func (d *DiskDepo) Kaydet(id uint64, metin string, v []byte) error {
-	// TODO
-	return ErrYapilmadi
+	// (a) Girdi kontrolü
+	if len(v) != vektor.Bayt {
+		return vektor.ErrBoyut
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	// Aynı id daha önce kaydedildiyse hiçbir şey yazma
+	if _, var_ := d.ofset[id]; var_ {
+		return nil
+	}
+
+	//  metin.dat kaydını hazırla
+	m := []byte(metin)
+	mk := make([]byte, metinBaslik+len(m))
+	binary.LittleEndian.PutUint64(mk[0:8], id)
+	binary.LittleEndian.PutUint32(mk[8:12], uint32(len(m)))
+	binary.LittleEndian.PutUint32(mk[12:16], crc32.ChecksumIEEE(m))
+	copy(mk[16:], m)
+
+	//  1. metni yaz → fsync
+	if _, err := d.metinDosya.Write(mk); err != nil {
+		d.geriAl()
+		return fmt.Errorf("metin yazılamadı: %w", err)
+	}
+	if err := d.metinDosya.Sync(); err != nil {
+		d.geriAl()
+		return fmt.Errorf("metin fsync: %w", err)
+	}
+
+	// vektor.dat kaydını hazırla
+	vk := make([]byte, vektorKayit)
+	binary.LittleEndian.PutUint64(vk[0:8], id)
+	copy(vk[8:], v)
+
+	//  2. vektörü yaz → fsync
+	if _, err := d.vektorDosya.Write(vk); err != nil {
+		d.geriAl()
+		return fmt.Errorf("vektör yazılamadı: %w", err)
+	}
+	if err := d.vektorDosya.Sync(); err != nil {
+		d.geriAl()
+		return fmt.Errorf("vektör fsync: %w", err)
+	}
+
+	//  3. ikisi de diskte: bellekteki bilgileri güncelle, onay ver
+	d.ofset[id] = d.metinBoyut
+	d.metinBoyut += int64(len(mk))
+	d.vektorBoyut += vektorKayit
+	return nil
+}
+func (d *DiskDepo) geriAl() {
+	d.metinDosya.Truncate(d.metinBoyut)
+	d.vektorDosya.Truncate(d.vektorBoyut)
 }
 
 func (d *DiskDepo) Getir(id uint64) (string, bool, error) {
@@ -126,7 +185,7 @@ func (d *DiskDepo) Getir(id uint64) (string, bool, error) {
 }
 
 func (d *DiskDepo) Ara(sorgu []float32, k int) ([]vektor.Sonuc, error) {
-	// TODO
+	
 	return nil, ErrYapilmadi
 }
 
