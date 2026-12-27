@@ -4,6 +4,7 @@ import (
 	"context" // Context, WithTimeout
 	"errors"  // New
 	"fmt"     // Errorf
+	"slices"  // Contains
 	"sync"    // Mutex, WaitGroup
 	"time"    // Second
 
@@ -83,9 +84,10 @@ const (
 
 type ShardYerlesim struct {
 	kume    *Kume
-	kopya   int      // R: her kaydın tutulacağı farklı düğüm sayısı
-	veri    string   // katalog.log'un klasörü
-	katalog *Katalog // id -> kopya düğüm ID'leri
+	kopya   int            // R: her kaydın tutulacağı farklı düğüm sayısı
+	veri    string         // katalog.log'un klasörü
+	katalog *Katalog       // id -> kopya düğüm ID'leri
+	harita  *ShardHaritasi // shard -> yeni kayıtların yazılacağı düğümler
 
 	yazilanMu sync.Mutex          // eşzamanlı aynı id eklemelerini engeller
 	yazilan   map[uint64]struct{} // şu an düğümlere yazılmakta olan id'ler
@@ -100,11 +102,16 @@ func YeniShardYerlesim(kume *Kume, kopya int, veri string) (*ShardYerlesim, erro
 	if err != nil {
 		return nil, err
 	}
+	harita, err := YeniShardHaritasi(veri)
+	if err != nil {
+		return nil, err
+	}
 	return &ShardYerlesim{
 		kume:    kume,
 		kopya:   kopya,
 		veri:    veri,
 		katalog: katalog,
+		harita:  harita,
 		yazilan: make(map[uint64]struct{}),
 	}, nil
 }
@@ -119,19 +126,6 @@ func idShard(id uint64) uint64 {
 	x = (x ^ (x >> 27)) * 0x94d049bb133111eb
 	x = x ^ (x >> 31)
 	return x % shardSayisi
-}
-
-// shardDugumleri, verilen shard için canlı düğümler arasından R adet farklı
-// düğüm ID'si seçer. Canlı düğüm listesi kume.CanliUyeler() tarafından ID
-// sırasıyla verildiği için yerleşim deterministiktir.
-func shardDugumleri(shard uint64, canlilar []Uye, r int) []uint32 {
-	n := len(canlilar)
-	baslangic := int(shard % uint64(n))
-	secilen := make([]uint32, 0, r)
-	for i := 0; i < r; i++ {
-		secilen = append(secilen, canlilar[(baslangic+i)%n].ID)
-	}
-	return secilen
 }
 
 // idAyir, aynı id için eşzamanlı iki Ekle çağrısından yalnızca birinin
@@ -156,7 +150,10 @@ func (y *ShardYerlesim) idBirak(id uint64) {
 	y.yazilanMu.Unlock()
 }
 
-// dugumeKaydet, tek bir düğüme 3 sn zaman aşımıyla gRPC Kaydet isteği atar.
+// dugumeKaydet, tek bir düğüme 3 sn zaman aşımıyla gRPC Kaydet isteği atar,
+// sonra metni geri okuyup karşılaştırır. Karşılaştırma gerekli: Kaydet
+// idempotent olduğu için, yarım kalmış bir ADD'den aynı id'yi tutan düğüm yeni
+// metni yazmadan "başarılı" döner. Metin farklıysa düğüm başarısız sayılır.
 func (y *ShardYerlesim) dugumeKaydet(ctx context.Context, dugumID uint32, id uint64, metin string, v []byte) error {
 	istemci, err := y.kume.Istemci(dugumID)
 	if err != nil {
@@ -164,8 +161,17 @@ func (y *ShardYerlesim) dugumeKaydet(ctx context.Context, dugumID uint32, id uin
 	}
 	istekCtx, iptal := context.WithTimeout(ctx, kaydetZamanAsimi)
 	defer iptal()
-	_, err = istemci.Kaydet(istekCtx, &kumepb.KaydetIstek{Id: id, Metin: metin, Vektor: v})
-	return err
+	if _, err := istemci.Kaydet(istekCtx, &kumepb.KaydetIstek{Id: id, Metin: metin, Vektor: v}); err != nil {
+		return err
+	}
+	cevap, err := istemci.Getir(istekCtx, &kumepb.GetirIstek{Id: id})
+	if err != nil {
+		return err
+	}
+	if !cevap.Bulundu || cevap.Metin != metin {
+		return fmt.Errorf("dugum-%d: id %d için farklı metin duruyor", dugumID, id)
+	}
+	return nil
 }
 
 // paralelKaydet, verilen hedef düğümlere aynı anda Kaydet gönderir ve onay
@@ -205,11 +211,19 @@ func (y *ShardYerlesim) Ekle(ctx context.Context, id uint64, metin string, v []b
 		return ErrYetersizKopya
 	}
 
-	// 1. adım: shard haritasından seçilen R düğüme paralel yaz.
-	hedefler := shardDugumleri(idShard(id), canlilar, y.kopya)
+	// 1. adım: shard haritasındaki R düğümden canlı olanlara paralel yaz.
+	// Ölü düğümün yerini 2. adımda bir yedek alır.
+	haritadaki, err := y.harita.Dugumler(idShard(id), canlilar, y.kopya)
+	if err != nil {
+		return err
+	}
 	denenen := make(map[uint32]bool, len(canlilar))
-	for _, d := range hedefler {
+	var hedefler []uint32
+	for _, d := range haritadaki {
 		denenen[d] = true
+		if u, ok := y.kume.Uye(d); ok && u.Canli {
+			hedefler = append(hedefler, d)
+		}
 	}
 	onaylanan := y.paralelKaydet(ctx, hedefler, id, metin, v)
 
@@ -316,7 +330,10 @@ func (y *ShardYerlesim) Sor(ctx context.Context, v []byte, k int) ([]vektor.Sonu
 			for _, s := range cevap.Sonuclar {
 				// Yarım kalmış bir ADD'den düğümde kalmış, katalogda olmayan
 				// kayıtlar asla kullanıcıya gösterilmez.
-				if !y.katalog.VarMi(s.Id) {
+				// Kopya listesinde olmayan bir düğümde aynı id'nin eski metni
+				// durabilir; o düğümün sonucu da alınmaz.
+				kopyalar, ok := y.katalog.Kopyalar(s.Id)
+				if !ok || !slices.Contains(kopyalar, dugumID) {
 					continue
 				}
 				// Aynı kayıt R kopyadan dönebilir; her ID yalnızca bir kez sayılır.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -20,12 +21,12 @@ import (
 // sahteDugum, testlerde gerçek gRPC üzerinden konuşan hafif bir depolama düğümüdür.
 type sahteDugum struct {
 	kumepb.UnimplementedDugumServer
-	depo        *dugum.BellekDepo
-	kaydetHata  bool          // true ise Kaydet isteği hata döner (yedek düğüm testi için)
-	araGecikme  time.Duration // >0 ise Ara isteği bu kadar bekler (zaman aşımı testi için)
-	sunucu      *grpc.Server
-	adres       string
-	dugumID     uint32
+	depo       *dugum.BellekDepo
+	kaydetHata bool          // true ise Kaydet isteği hata döner (yedek düğüm testi için)
+	araGecikme time.Duration // >0 ise Ara isteği bu kadar bekler (zaman aşımı testi için)
+	sunucu     *grpc.Server
+	adres      string
+	dugumID    uint32
 }
 
 func yeniSahteDugum(t *testing.T, kume *Kume) *sahteDugum {
@@ -110,9 +111,12 @@ func TestShardDengesi(t *testing.T) {
 		uyeler[i] = Uye{ID: uint32(i + 1), Canli: true}
 	}
 
+	var harita [shardSayisi][]uint32
+	dengele(&harita, uyeler, kopya)
+
 	sayac := make(map[uint32]int, dugumSayisi)
 	for id := uint64(1_000_000); id < 1_000_000+kayitSayisi; id++ {
-		secilen := shardDugumleri(idShard(id), uyeler, kopya)
+		secilen := harita[idShard(id)]
 		if len(secilen) != kopya || secilen[0] == secilen[1] {
 			t.Fatalf("geçersiz kopya seçimi: %v", secilen)
 		}
@@ -186,7 +190,7 @@ func TestEkleYedekDugum(t *testing.T) {
 	}
 	d1 := yeniSahteDugum(t, kume)
 	d2 := yeniSahteDugum(t, kume)
-	d3 := yeniSahteDugum(t, kume)
+	yeniSahteDugum(t, kume)
 
 	// Bir düğüm arızalı: Ekle diğer iki sağlam düğüme yazıp başarılı olmalı.
 	d1.kaydetHata = true
@@ -207,7 +211,6 @@ func TestEkleYedekDugum(t *testing.T) {
 
 	// İkinci düğüm de arızalanırsa R=2 toplanamaz -> ErrYetersizKopya.
 	d2.kaydetHata = true
-	_ = d3
 	if err := y.Ekle(ctx, 43, "yazılamamalı", birimVektor(2)); !errors.Is(err, ErrYetersizKopya) {
 		t.Fatalf("ErrYetersizKopya bekleniyordu, gelen: %v", err)
 	}
@@ -231,10 +234,10 @@ func TestEkleEszamanliAyniID(t *testing.T) {
 
 	const istekSayisi = 10
 	var (
-		wg         sync.WaitGroup
-		mu         sync.Mutex
-		basarili   int
-		varHatasi  int
+		wg        sync.WaitGroup
+		mu        sync.Mutex
+		basarili  int
+		varHatasi int
 	)
 	for range istekSayisi {
 		wg.Add(1)
@@ -337,5 +340,93 @@ func TestSorZamanAsimi(t *testing.T) {
 	}
 	if sure > 3500*time.Millisecond {
 		t.Fatalf("zaman aşımı çok uzun sürdü: %v", sure)
+	}
+}
+
+// Yarım kalmış bir ADD'den düğümde eski metin kaldıysa, aynı id yeni metinle
+// eklenirken o düğüm kopya sayılmamalıdır.
+func TestEkleEskiMetinliDugum(t *testing.T) {
+	kume, err := YeniKume(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	d1 := yeniSahteDugum(t, kume)
+	yeniSahteDugum(t, kume)
+	y, err := YeniShardYerlesim(kume, 2, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d1.depo.Kaydet(5, "eski metin", birimVektor(0)); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx := context.Background()
+	if err := y.Ekle(ctx, 5, "yeni metin", birimVektor(0)); !errors.Is(err, ErrYetersizKopya) {
+		t.Fatalf("ErrYetersizKopya bekleniyordu, gelen: %v", err)
+	}
+
+	// Üçüncü düğüm gelince iki sağlam kopya bulunur.
+	yeniSahteDugum(t, kume)
+	if err := y.Ekle(ctx, 5, "yeni metin", birimVektor(0)); err != nil {
+		t.Fatalf("Ekle başarısız: %v", err)
+	}
+	kopyalar, _ := y.katalog.Kopyalar(5)
+	if slices.Contains(kopyalar, d1.dugumID) {
+		t.Fatalf("eski metinli düğüm kopya sayılmamalıydı: %v", kopyalar)
+	}
+
+	// d1 Ara'da eski metni döndürse de sonuca girmemelidir.
+	for range 20 {
+		sonuclar, _, _, err := y.Sor(ctx, birimVektor(0), 5)
+		if err != nil || len(sonuclar) != 1 || sonuclar[0].Metin != "yeni metin" {
+			t.Fatalf("beklenmeyen sonuç: %+v, %v", sonuclar, err)
+		}
+	}
+}
+
+func TestShardHaritasiKaliciVeDengeli(t *testing.T) {
+	klasor := t.TempDir()
+	uyeler := []Uye{{ID: 1}, {ID: 2}, {ID: 3}, {ID: 4}, {ID: 5}}
+
+	oku := func(canlilar []Uye) [shardSayisi][]uint32 {
+		h, err := YeniShardHaritasi(klasor) // her seferinde diskten: yeniden başlatma
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.Dugumler(0, canlilar, 2); err != nil {
+			t.Fatal(err)
+		}
+		return h.dugumler
+	}
+	ayni := func(a, b [shardSayisi][]uint32) bool {
+		for s := range a {
+			if !slices.Equal(a[s], b[s]) {
+				return false
+			}
+		}
+		return true
+	}
+
+	ilk := oku(uyeler)
+	// Bir düğüm ölürse harita değişmez.
+	if !ayni(ilk, oku(uyeler[:4])) {
+		t.Fatal("düğüm ölünce harita değişmemeliydi")
+	}
+
+	// Altıncı düğüm katılınca shard devralır; her düğümde 21 veya 22 shard olur.
+	sonra := oku(append(slices.Clone(uyeler), Uye{ID: 6}))
+	yuk := map[uint32]int{}
+	for _, dugumler := range sonra {
+		if len(dugumler) != 2 || dugumler[0] == dugumler[1] {
+			t.Fatalf("geçersiz kopya listesi: %v", dugumler)
+		}
+		for _, d := range dugumler {
+			yuk[d]++
+		}
+	}
+	for d := uint32(1); d <= 6; d++ {
+		if yuk[d] < 21 || yuk[d] > 22 {
+			t.Fatalf("dugum-%d üzerinde %d shard var: %v", d, yuk[d], yuk)
+		}
 	}
 }
