@@ -409,21 +409,35 @@ func (depo *DiskDepo) Ara(sorgu []float32, k int) (sonuclar []vektor.Sonuc, hata
 	// kendi parçasında ilk k'de değilse genelde de ilk k'ye giremez.
 	var adaylar []vektor.Sonuc
 	for _, parca := range parcalar {
-		puanlar := make([]vektor.Sonuc, 0, len(parca.baytlar)/vektorKayitBoyu)
-		for ofset := 0; ofset < len(parca.baytlar); ofset += vektorKayitBoyu {
-			kayit := parca.baytlar[ofset : ofset+vektorKayitBoyu]
-			id := binary.LittleEndian.Uint64(kayit[0:8])
-			sayilar, err := vektor.Coz(kayit[8:])
-			if err != nil {
-				return nil, err
-			}
-			puanlar = append(puanlar, vektor.Sonuc{ID: id, Skor: vektor.IcCarpim(sorgu, sayilar)})
+		enIyiler, err := parcayiTara(parca.baytlar, sorgu, k)
+		if err != nil {
+			return nil, err
 		}
-		adaylar = append(adaylar, vektor.EnIyiK(puanlar, k)...)
+		adaylar = append(adaylar, enIyiler...)
 	}
 
 	// 2. adım: adayların en iyi k'sini seç ve yalnızca onların metnini oku.
-	sonuclar = vektor.EnIyiK(adaylar, k)
+	return depo.metinleriEkle(vektor.EnIyiK(adaylar, k))
+}
+
+// parcayiTara, vektor.dat'tan alınmış bir bayt dizisindeki her kaydı puanlar ve
+// en iyi k tanesini döndürür.
+func parcayiTara(baytlar []byte, sorgu []float32, k int) ([]vektor.Sonuc, error) {
+	puanlar := make([]vektor.Sonuc, 0, len(baytlar)/vektorKayitBoyu)
+	for ofset := 0; ofset < len(baytlar); ofset += vektorKayitBoyu {
+		kayit := baytlar[ofset : ofset+vektorKayitBoyu]
+		id := binary.LittleEndian.Uint64(kayit[0:8])
+		sayilar, err := vektor.Coz(kayit[8:])
+		if err != nil {
+			return nil, err
+		}
+		puanlar = append(puanlar, vektor.Sonuc{ID: id, Skor: vektor.IcCarpim(sorgu, sayilar)})
+	}
+	return vektor.EnIyiK(puanlar, k), nil
+}
+
+// metinleriEkle, seçilen sonuçların metinlerini diskten okuyup doldurur.
+func (depo *DiskDepo) metinleriEkle(sonuclar []vektor.Sonuc) ([]vektor.Sonuc, error) {
 	for i := range sonuclar {
 		metin, bulundu, err := depo.Getir(sonuclar[i].ID)
 		if err != nil {
