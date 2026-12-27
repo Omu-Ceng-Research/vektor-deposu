@@ -47,7 +47,7 @@ git tag v1.0 && git push origin v1.0      # teslim
 | Dil modeli ile cevap üretme | `koordinator/uretici.go` | hazır |
 | Tek komutla çalıştırma | `docker-compose.yml`, `Dockerfile`, `.env` | hazır |
 | Ölçüm ve test araçları (`yuk`, `onbellek`, `strace-dugum.sh`) | `cmd/yuk`, `cmd/onbellek`, `scripts/strace-dugum.sh` | hazır |
-| **Görev A:** sistem çağrılarıyla diske yazma | `dugum/disk.go` | **★ sizin** |
+| **Görev A:** sistem çağrılarıyla diske yazma | `dugum/disk.go` | yazıldı, bkz. [bölüm 12](#12-durable-storage-on-a-node-task-a) |
 | **Görev B:** shard koordinasyonu, katalog | `koordinator/yerlesim.go` | **★ sizin** |
 | Çökme testi scripti | `scripts/cokme-testi.sh` | yazıldı, bkz. [bölüm 9](#9-crash-test-scriptscokme-testish) |
 | `fsync` ölçümü (M2) | `scripts/m2-olcum.sh` | yazıldı, bkz. [bölüm 10](#10-cost-of-fsync-m2) |
@@ -473,3 +473,108 @@ the write order, not `fsync` (see
 [section 10](#10-cost-of-fsync-m2)). Records cut in the middle and damaged
 checksums are covered by the unit tests and the fuzz target in
 `dugum/disk_test.go`.
+
+## 12. Durable storage on a node (Task A)
+
+`DiskDepo` (`dugum/disk.go`) keeps the records of a node in two files that only
+grow at the end. This section covers writing and recovery.
+
+### File formats (little-endian)
+
+| File | One record | Size |
+|---|---|---|
+| `metin.dat` | `id` uint64, `length` uint32, `crc32` uint32, text | 16 + length bytes |
+| `vektor.dat` | `id` uint64, 384 x float32 | 1,544 bytes |
+
+- Vectors have a fixed size, so record `i` starts at byte `i * 1544` and the
+  file can be searched through `mmap` without an index.
+- Texts have different sizes, so `length` says where the next record starts.
+  The node keeps an `id -> offset` map in memory and builds it on open.
+- `crc32` covers the text bytes and is checked on open and on every read.
+
+### Write order
+
+`Kaydet` returns nil, and the coordinator may answer `OK`, only after these
+steps:
+
+1. `write` the text record to `metin.dat`
+2. `fsync metin.dat`
+3. `write` the vector record to `vektor.dat`
+4. `fsync vektor.dat`
+5. publish: add the id to the map and count the record
+
+- The text goes first, so a vector on disk always has its text.
+- A record is visible to `Getir` and `Ara` only after step 5, so a search never
+  returns a record that is not on disk yet.
+- `Kaydet` is idempotent: an id that is already stored returns nil without
+  writing, so the coordinator may safely send it again.
+- If a write or `fsync` fails, both files are truncated to their old sizes. If
+  truncating fails too, the store refuses new records until it is opened again.
+- One mutex lets only one `Kaydet` write at a time, so record `i` of both files
+  belongs to the same id.
+
+### Recovery: making the two files agree
+
+A crash can leave half a record, or a text without its vector. On open, both
+files are read side by side, one record from each:
+
+| Problem found | Meaning |
+|---|---|
+| incomplete header, text or vector | the write was interrupted |
+| text does not match its `crc32` | damaged text |
+| the two records have different ids, or one file has no partner record | the files disagree |
+| an id appears twice | damaged file |
+
+At the first problem, **both files are cut** with `ftruncate` to the last record
+that was valid in both, then fsynced. The directory is fsynced too, so that new
+files survive a power loss.
+
+- A text without its vector is cut as well. If it stayed in the map, a retry of
+  that id would answer `OK` although the vector was never written.
+- After a `kill -9` no confirmed record is lost, because `OK` is sent only when
+  both records are complete (see [section 11](#11-crash-recovery-of-one-node-t3)).
+- A read error stops the open without cutting anything, so a disk problem
+  cannot delete valid records.
+
+### System calls
+
+Recorded with `strace -f -y -e trace=write,fsync,pread64,ftruncate` on a node
+started with `-depo disk` (`<data>` stands for its folder, long buffers are
+shortened).
+
+One ADD, then one GET:
+
+```
+write(3<<data>/metin.dat>, "\1\0\0\0\0\0\0\0\20\0\0\0\322\356\217\263once upon a time", 32) = 32
+fsync(3<<data>/metin.dat>) = 0
+write(6<<data>/vektor.dat>, "\1\0\0\0\0\0\0\0"..., 1544) = 1544
+fsync(6<<data>/vektor.dat>) = 0
+pread64(3<<data>/metin.dat>, "\1\0\0\0\0\0\0\0\20\0\0\0\322\356\217\263", 16, 0) = 16
+pread64(3<<data>/metin.dat>, "once upon a time", 16, 16) = 16
+```
+
+For the next open, 100 bytes were removed from the end of `vektor.dat`, which
+leaves the second record half written:
+
+```
+pread64(3<<data>/metin.dat>, "\1\0\0\0"..., 61, 0) = 61
+pread64(6<<data>/vektor.dat>, "\1\0\0\0"..., 2988, 0) = 2988
+ftruncate(3<<data>/metin.dat>, 32) = 0
+fsync(3<<data>/metin.dat>) = 0
+ftruncate(6<<data>/vektor.dat>, 1544) = 0
+fsync(6<<data>/vektor.dat>) = 0
+fsync(7<<data>>) = 0
+recovery: kept 1 records, cut 29 bytes from metin.dat and 1444 bytes from vektor.dat
+```
+
+### Limits
+
+- Damage in the middle of a file also removes every record after it, because
+  `length` of a damaged record cannot be trusted to find the next one. The
+  other copies of those records are on other nodes.
+- Vectors have no checksum, so a changed value inside a vector is not detected.
+- A region that the disk returns as zeros looks like a text of length 0 with a
+  matching `crc32`. Recovery still cuts it unless the vector record has id 0
+  too, but `Getir` does not compare the id in the header, so it would return an
+  empty text instead of an error.
+
