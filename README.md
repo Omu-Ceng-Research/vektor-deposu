@@ -260,6 +260,79 @@ harcadığı için sizin kodunuzun süresini gölgelemektedir.
 - `onbellek bosalt`, `posix_fadvise(POSIX_FADV_DONTNEED)` ile yalnızca verilen dosyanın sayfalarını atmaktadır; `echo 3 > /proc/sys/vm/drop_caches` gibi bütün sistemi etkilememekte ve Docker Desktop'ta da çalışmaktadır. Ardından `onbellek durum` ile %0'a indiği doğrulanmalıdır.
 - `strace-dugum.sh` çıktısı `strace-dugum-<no>.txt` dosyasına da yazılmaktadır. R=2 ve 5 düğümde her kayıt yalnızca 2 düğüme gittiği için seçilen düğüm isteklerin bir kısmını görmektedir.
 
+### 4.2 M2 — Her kayıtta `fsync` beklemenin maliyeti
+
+Üç tekrarda tek düğüm, her kayıt için iki kez `fsync` beklediğinde saniyede
+yaklaşık **2.500 kayıt** yazdı (2.311–2.583 kayıt/sn). Yalnızca deney kopyasında
+bu iki beklemeyi kaldırdığımızda ortalama yaklaşık **512.000 kayıt/sn** oldu
+(497.875–521.760 kayıt/sn). Aralıklar üç turda gözlenen en düşük ve en yüksek
+hızları gösteriyor.
+
+| Ölçüm | Kayıt başına `fsync` | 1. tur | 2. tur | 3. tur | Ortalama | Örnek standart sapması |
+|---|---|---:|---:|---:|---:|---:|
+| Tek düğüm, Kaydet/sn | 2 | 2.521,6 | 2.583,3 | 2.310,6 | 2.471,8 | 143,0 |
+| Tek düğüm, Kaydet/sn | 0 | 497.874,7 | 515.862,8 | 521.759,6 | 511.832,3 | 12.442,1 |
+| Beş düğüm, ADD/sn | 2 | 2.583,8 | 2.558,0 | 2.653,6 | 2.598,5 | 49,5 |
+| Beş düğüm, ADD/sn | 0 | 9.403,7 | 10.631,1 | 10.244,1 | 10.093,0 | 627,5 |
+
+Üç turun hızlarından aritmetik ortalamayı ve örnek standart sapmasını
+hesapladık. Her turda önce açık, ardından kapalı koşulu çalıştırdık.
+
+**Ortam ve sürüm**
+
+Apple M2, 8 GB RAM, SSD, macOS 27.0.1, Docker Desktop (Linux 7.0.14-linuxkit,
+ARM64, 8 sanal CPU, 3,82 GiB RAM), Docker Engine 29.10.1 ve Go 1.27.2
+kullandık. Her deneme yeni bir ext4 Docker biriminde başladı.
+Ölçüm programını `7c8006b` kaynak ağacına ekledik. Bu sürümdeki
+`dugum/disk.go` ile iki dalın ortak atası `e54779e` içindeki dosyanın
+SHA-256 değerleri aynı. İki sürüm arasında yalnızca README değişti.
+
+**Tek düğüm**
+
+[Ölçüm programı](cmd/kaydet-olcum/main.go) 10.000 farklı ID
+için önceden hazırlanan metinleri ve aynı birim vektörü sırayla kaydetti.
+Yalnızca `Kaydet` döngüsünü zamanladık. Her çalıştırmadan sonra vektör dosyasının
+boyunu kontrol ettik, depoyu yeniden açtık ve 10.000 metni `Getir` ile doğruladık.
+Ayrı 100 kayıtlık ısınma ve üç kayıtlık `strace` kontrolü süreye dahil edilmedi.
+
+**Küme**
+
+Beş disk düğümü, `YERLESIM=basit` (tek kopya), `sahte-embedder` ve
+sekiz bağlantı kullandık. Her turda aynı ID aralığına 10.000 isteğin tamamı
+`OK` döndü. `STATS` toplamı 0'dan 10.000'e çıktı. Uçtan uca `ADD` hızına ağ,
+koordinatör ve vektör üretimi de dahildir. `fsync` açıkken 2.558–2.654 ADD/sn,
+kapalıyken 9.404–10.631 ADD/sn gözledik.
+
+**Yorum**
+
+`fsync` beklemeleri kalkınca üç turun ortalama hızı tek düğümde yaklaşık
+200 kat, kümede yaklaşık 4 kat arttı. Kümede ağ ve koordinatörün yaptığı iş
+devam ediyor. Tek düğümde `fsync` kapalıyken 10.000 kayıt yaklaşık 20 ms
+sürdü. Bu kısa deneyde yazılar işletim sisteminin önbelleğine sığabiliyor.
+Bu yüzden sonucu diskin sürekli yazma hızı olarak yorumlayamayız.
+
+**Komutlar**
+
+Her koşulda ilgili Linux programlarını konteynere `/m2` altında
+salt okunur bağladık. Kümede yalnızca düğüm programını değiştirdik.
+
+```bash
+# Tek düğüm konteynerinde
+/m2/kaydet-olcum -n 10000 -veri /veri
+# Her tur için yeni kurulan kümede, ana makineden
+docker compose exec -T koordinator yuk ekle -n 10000 -es 8
+```
+
+**Neden teslimde açık kalıyor?**
+
+Normal sürümde önce `metin.dat`, sonra
+`vektor.dat` yazılır ve her yazıdan sonra `fsync` beklenir. Geçici kopyada
+yalnızca `yazVeDiskeIsle` içindeki `f.Sync()` atlandı. Üç kaydın sistem çağrısı
+izinde veri dosyaları için sırasıyla altı ve sıfır `fsync` gördük. `write`
+başarılı olsa bile elektrik kesilirse önbellekteki veri kaybolabilir ve istemci
+`OK` aldığı kaydı bulamayabilir. Normal yeniden açılış bu riski sınamaz.
+Teslim kodu her iki dosyayı da eşitlemeye devam ediyor.
+
 ## 5. Ayarlar
 
 `.env` (docker compose kendiliğinden okumaktadır):
