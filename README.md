@@ -51,6 +51,7 @@ git tag v1.0 && git push origin v1.0      # teslim
 | **Görev B:** shard koordinasyonu, katalog | `koordinator/yerlesim.go` | **★ sizin** |
 | Çökme testi scripti | `scripts/cokme-testi.sh` | yazıldı, bkz. [bölüm 9](#9-crash-test-scriptscokme-testish) |
 | `fsync` ölçümü (M2) | `scripts/m2-olcum.sh` | yazıldı, bkz. [bölüm 10](#10-cost-of-fsync-m2) |
+| Düğüm çökme testi (T3) | `scripts/t3-dugum.sh` | yazıldı, bkz. [bölüm 11](#11-crash-recovery-of-one-node-t3) |
 | Geçici yerine-koyucular | `dugum/bellek.go`, `koordinator/basit_yerlesim.go` | hazır, sonra kullanılmayacak |
 
 ## 1. Gereksinimler
@@ -432,3 +433,43 @@ first damaged or mismatched record, which also removes later records.
 
 `kill -9` does not show this problem: the page cache belongs to the kernel and
 survives the process, so T3 alone cannot tell the two versions apart.
+
+## 11. Crash recovery of one node (T3)
+
+```bash
+bash scripts/t3-dugum.sh      # about 30 s, needs only Go and bash
+```
+
+The test runs 1 coordinator and 1 disk node. Four connections send ADDs, the
+node is killed with `kill -9` at a random moment and started again on the same
+data folder, and every record that ever got `OK` is read back with GET. This is
+repeated 10 times on the same files. With only one node there is no second
+copy, so every answer comes from the recovered files.
+
+`cokme-testi.sh` ([section 9](#9-crash-test-scriptscokme-testish)) tests the
+whole cluster, where another copy could hide a record that one node lost.
+
+### Result
+
+```
+T3 (node): GECTI  (10 kills, all 14382 records that got OK are readable)
+```
+
+In 5 of the 10 restarts, recovery cut a half-written tail, for example:
+
+```
+kept 2114 records, cut 43 bytes from metin.dat and 0 bytes from vektor.dat
+```
+
+The node was killed after the text record was written and before its vector
+record was. That record never got `OK`, so cutting its text loses nothing that
+was promised, and both files hold the same ids again.
+
+With 5 nodes, `YERLESIM=shard` and `KOPYA=2`, T2 and T3 of `cokme-testi.sh`
+also passed with disk nodes (1,500 records).
+
+`kill -9` leaves the page cache in place, so this test checks the recovery and
+the write order, not `fsync` (see
+[section 10](#10-cost-of-fsync-m2)). Records cut in the middle and damaged
+checksums are covered by the unit tests and the fuzz target in
+`dugum/disk_test.go`.
