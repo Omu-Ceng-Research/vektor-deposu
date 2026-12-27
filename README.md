@@ -100,6 +100,68 @@ indeksteki konumdan okuyoruz.
 [Küme testleri T2 ve T3](odev/ODEV-METNI.md#7-test-senaryoları) ayrıca
 `scripts/cokme-testi.sh` üzerinden çalıştırılmalıdır.
 
+### Kart 3 — Düğüm kurtarma provası (Emirkan Çelik)
+
+**İki deneyde de düğüm yeniden açıldı ve onay alan tüm metinler doğru okundu.**
+`YERLESIM=basit` tek kopya kullandığı için `KOPYA=2` ayarına rağmen deneyler
+`R=1` ile çalıştı. [Resmî T3](odev/ODEV-METNI.md#7-test-senaryoları) için
+`R=2` ile ayrıca deneme yapılması gerekiyor.
+
+**Ortam ve yöntem.** `e54779e` sürümünü Apple M2, 8 GiB RAM, SSD, macOS
+27.0.1 ve Go 1.27.2 ile denedik. Docker Desktop üzerinde tek bir Linux arm64
+konteynerinde beş disk düğümü, bir koordinatör ve sahte embedder çalıştırdık.
+Her turda sekiz bağlantıdan ADD yükü sürerken rastgele seçilen bir düğümü
+`SIGKILL` ile durdurduk. Aynı kimlik ve veri diziniyle yeniden açtık.
+O ana kadar OK alan bütün ID’leri GET ile okuduk. Ayrıca geri dönen düğüme
+doğrudan yeni bir kayıt yazıp okuduk.
+
+| Deney | Tur | Hedef düğüm | ADD | OK | YETERSIZ_KOPYA | O turda OK alıp GET ile doğrulanan |
+|---|---|---|---:|---:|---:|---:|
+| 1 | 1 | 3 | 2.000 | 1.680 | 320 | 1.680 |
+| 1 | 2 | 1 | 2.000 | 1.670 | 330 | 1.670 |
+| 1 | 3 | 5 | 2.000 | 1.675 | 325 | 1.675 |
+| 2 | 1 | 5 | 2.000 | 1.646 | 354 | 1.646 |
+| 2 | 2 | 4 | 2.000 | 1.671 | 329 | 1.671 |
+| 2 | 3 | 2 | 2.000 | 1.685 | 315 | 1.685 |
+
+İlk deneyde 5.025, ikincisinde 5.002 yük isteği OK aldı. Tabloda izleme
+isteği ve düğüme doğrudan yazılan kayıtlar yok. İlk deneyde istemci ilk
+uyuşmazlıkta duracak şekilde metinleri karşılaştırdı. Konsoldaki kayıp ve
+yanlış sayaçları sabitti. İkinci deneyde sayaçları gerçek yanıtlardan
+hesapladık ve ham yanıtları sakladık. İzleme kaydıyla birlikte 5.003 farklı
+ID’yi doğruladık. Önceki turların tekrar okumalarıyla toplam 9.968 GET
+yanıtında eksik veya yanlış metin görmedik.
+
+**Açılışta ne değişti?** İlk deneyde süreç durduktan hemen sonra ve düğüm
+yeniden açıldıktan sonra dosya boylarını ölçtük.
+
+| Düğüm | metin.dat önce → sonra (bayt) | vektor.dat önce → sonra (bayt) |
+|---|---:|---:|
+| 3 | 3.496 → 3.496 | 117.344 → 117.344 |
+| 1 | 23.870 → 23.870 | 801.336 → 801.336 |
+| 5 | 39.238 → 39.192 | 1.315.488 → 1.315.488 |
+
+Düğüm 5 açılışta metin dosyasının sonundan 46 bayt kesti. Bu düğümdeki
+852 onaylı kaydın her biri için 16 bayt başlık ve metnin UTF-8 bayt sayısını
+topladık. Sonuç açılış sonrası boyutla aynıydı (39.192 bayt).
+Tek bir kayıt için `strace` ile önce `metin.dat` dosyasına 42 bayt yazıldığını
+ve `fsync` çağrıldığını, ardından `vektor.dat` dosyasına 1.544 bayt yazıldığını
+ve yeniden `fsync` çağrıldığını gördük. İki çağrı da 0 döndürdü.
+
+#### Deneyin sınırları
+
+- Tek düğümün yazma onayıyla OK dönüldü ve katalog bellekte tutuldu.
+  Düğüm kapalıyken oradaki tek kopyaya erişilemez. İki ayrı düğümden ve
+  kalıcı katalogdan onay alan shard yerleşimiyle T3 tekrarlanmalıdır.
+- Yük altında metinleri, CRC32 değerlerini, ID’leri ve kayıt boylarını
+  kontrol ettik. `TestVektorYenidenAcilincaBaytlarKorunur` ayrıca normal
+  kapatma ve yeniden açma sonrasında tek bir vektörün 1.536 baytını karşılaştırır.
+- `kill -9` süreci durdurur, çekirdeğin sayfa önbelleğini temizlemez.
+  Fiziksel güç kesintisini sınamadık. Böyle bir kesintiden sonra iki kayıt
+  tam boyda görünse bile ID’leri farklıysa düğüm dosyaları kesmeden açılışı
+  durdurur. Yalnızca bu uyuşmazlıktan kaydın OK alıp almadığı anlaşılamaz.
+  Bu yüzden herhangi bir kayıt silinmeden önce dosyalar incelenmelidir.
+
 ## 1. Gereksinimler
 
 - Docker Desktop (Windows, macOS) ya da Docker Engine (Linux)
