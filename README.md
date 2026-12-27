@@ -198,6 +198,84 @@ değerler gerçek diskten okumaya göre iyimser olabilir.
 Bu süre düğümdeki `Ara` çağrısıdır; koordinatör üzerinden `ASK 10` ile henüz
 ölçülmedi.
 
+### Görev B — Shard koordinasyonu ve savunma notları (Elif Gültek)
+
+Shard yerleşimini açmak için `kume.conf` içinde `YERLESIM=shard` seçilir.
+[ShardYerlesim](koordinator/yerlesim.go) kayıtları `64` sabit shard'a böler ve
+her kaydı `R` (varsayılan `2`) farklı düğüme yazar. Katalog erişimi, kalıcı
+`katalog.log` entegrasyonuyla çakışma olmaması için ayrı [Katalog](koordinator/katalog.go)
+katmanına ayrılmıştır.
+
+**`id → shard` ve `shard → düğüm` eşlemesi nasıl çalışır?** `idShard`,
+düz `id % 64` yerine SplitMix64 bit karıştırması sonrası `% 64` uygular; böylece
+ardışık ya da belirli aralıklı (ör. hep çift) ID'ler de 64 shard'a eşit dağılır.
+Hangi shard'ın hangi `R` düğümde olduğu [shard haritasında](koordinator/harita.go)
+tutulur ve koordinatörün veri klasöründeki `shard.harita` dosyasına yazılır
+(her satır: shard numarası ve düğüm ID'leri). Harita ilk `ADD`'de kurulur:
+her shard'a o an en az shard taşıyan canlı düğümler seçilir. Dosya önce
+`shard.harita.tmp` olarak yazılır, `fsync` edilir ve `rename` ile yerine konur;
+çökme olursa diskte ya eski ya yeni harita kalır. Koordinatör açılışta haritayı
+bu dosyadan yükler.
+
+**Yeni düğüm katılırsa veya bir düğüm ölürse ne olur?** Harita yalnızca yeni
+kayıtların yerini belirler; eski kayıtların yeri katalogdadır (`id → [dugumID...]`),
+bu yüzden veri taşınmaz. Ölen düğüm haritada kalır (geri dönebilir), yeni `ADD`
+sırasında yerine canlı bir **yedek düğüm** seçilir. Eski kayıtlar kalan canlı
+kopyadan okunur; yeniden kopyalama kapsam dışı olduğundan bunların canlı kopya
+sayısı geçici olarak `R-1` olur. Yeni katılan düğüm, shard sayıları dengelenene
+(fark en çok 1) kadar en dolu düğümlerden shard devralır. Bir düğüm ilk `ADD`'den
+sonra katılırsa daha önce yazılan kayıtlar ona taşınmadığı için kayıt dağılımı
+bir süre dengesiz kalır.
+
+**ADD, GET ve ASK nasıl çalışır?**
+- **ADD (`Ekle`):** Kilit altında `katalog` ve `yazilan` (o an işlenen ID'ler)
+  denetlenir; eşzamanlı iki aynı ID'den yalnız biri ilerler, diğeri `ERROR VAR`
+  alır. Seçilen `R` düğüme `3 sn` zaman aşımıyla paralel `Kaydet` gönderilir;
+  başarısız olanların yerine canlı yedek düğümler denenir. Onay veren düğümden
+  metin geri okunup karşılaştırılır: `Kaydet` idempotent olduğundan, yarım kalmış
+  bir `ADD`'den aynı ID'yi tutan düğüm yeni metni yazmadan başarılı döner; böyle
+  bir düğüm kopya sayılmaz. `R` onay toplanamazsa
+  `ERROR YETERSIZ_KOPYA` dönülür ve kataloga yazılmaz.
+- **GET (`Getir`):** Katalogdaki kopyalar canlılar başa gelecek şekilde sıralanır
+  ve sırayla `1 sn` zaman aşımıyla sorgulanır; hiçbiri dönmezse `ERROR ERISILEMEZ`.
+- **ASK (`Sor` — scatter-gather):** Bütün canlı düğümlere `2 sn` zaman aşımıyla
+  paralel `Ara` gönderilir. Katalogda olmayan ID'ler (yarım kalmış `ADD` artığı)
+  ve kaydın kopya listesinde olmayan düğümden gelen sonuçlar atılır, farklı kopyalardan gelen aynı ID'ler tekilleştirilir ve `vektor.EnIyiK`
+  ile ilk `k` sonuç döndürülür.
+
+[Yerel birim testleri](koordinator/yerlesim_test.go) (`go test -race ./koordinator`)
+yük dengesini, haritanın diskten yüklenmesini, eski metinli düğümü,
+eşzamanlı aynı ID korumasını, yedek düğüme yazmayı, GET failover'ı,
+paralel ASK tekilleştirme/filtrelemeyi ve 2 sn zaman aşımını doğrular.
+
+### T1 ve dağılım hesabı (`STATS`)
+
+`YERLESIM=shard`, `KOPYA=2`, `EMBEDDER=sahte-embedder` ile 5 düğümlü kümede
+10.000 `ADD` (`yuk ekle -n 10000 -es 8`) çalıştırıldı (Windows + Docker Desktop,
+`sysprog-go:latest` konteyneri, `bellek` deposu). Bütün istekler `OK` döndü
+(`10.000/10.000`, toplam `5,53 sn`, `1.807,8 ADD/sn`).
+
+Beklenen düğüm ortalaması `10.000 × 2 / 5 = 4.000` kayıt, ödev ölçütü (`±%20`)
+`3.200 – 4.800` aralığıdır:
+
+| Düğüm | Durum | Kayıt sayısı | Ortalamadan sapma | Ölçüt (`3.200–4.800`) |
+|---|---|---:|---:|---|
+| `DUGUM 1` | `CANLI` | 3.960 | -%1,00 | GEÇTİ |
+| `DUGUM 2` | `CANLI` | 4.068 | +%1,70 | GEÇTİ |
+| `DUGUM 3` | `CANLI` | 4.061 | +%1,53 | GEÇTİ |
+| `DUGUM 4` | `CANLI` | 3.977 | -%0,58 | GEÇTİ |
+| `DUGUM 5` | `CANLI` | 3.934 | -%1,65 | GEÇTİ |
+| **Toplam kopya / `TOPLAM`** | — | **20.000 / 10.000** | **en çok ±%1,70** | **GEÇTİ** |
+
+Ardından `dugum-3` `kill -9` ile öldürülüp `OLU` durumuna geçtikten sonra aynı
+`ASK 5` sorgusu (`4/4` canlı düğümle) çökme öncesiyle (`5/5`) birebir aynı 5 ID
+ve skoru döndürdü; örnek `GET` istekleri de kalan kopyadan doğru metni okudu.
+
+**`disk` deposuyla tekrar (27 Aralık).** Aynı kurulum `DEPO=disk` ile çalıştırıldı:
+10.000 `ADD`'in hepsi `OK` (22,4 sn, 446,5 ADD/sn); dağılım `4003 / 3984 / 4042 /
+4018 / 3953`, ölçüte uyuyor. `dugum-3` öldürüldükten sonra 10.000 `GET`'in hepsi
+`TEXT` döndü ve 20 sabit sorgunun `ASK 10` sonuçları öncekiyle aynı kaldı.
+
 ## 1. Gereksinimler
 
 - Docker Desktop (Windows, macOS) ya da Docker Engine (Linux)
