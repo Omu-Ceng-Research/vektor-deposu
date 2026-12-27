@@ -50,6 +50,7 @@ git tag v1.0 && git push origin v1.0      # teslim
 | **Görev A:** sistem çağrılarıyla diske yazma | `dugum/disk.go` | **★ sizin** |
 | **Görev B:** shard koordinasyonu, katalog | `koordinator/yerlesim.go` | **★ sizin** |
 | Çökme testi scripti | `scripts/cokme-testi.sh` | yazıldı, bkz. [bölüm 9](#9-crash-test-scriptscokme-testish) |
+| `fsync` ölçümü (M2) | `scripts/m2-olcum.sh` | yazıldı, bkz. [bölüm 10](#10-cost-of-fsync-m2) |
 | Geçici yerine-koyucular | `dugum/bellek.go`, `koordinator/basit_yerlesim.go` | hazır, sonra kullanılmayacak |
 
 ## 1. Gereksinimler
@@ -376,3 +377,58 @@ T3 (kill -9 under ADD load, then restart): KALDI  (3 of the 9055 ids that got OK
   is correct: it keeps one copy of each record, so the records on the killed
   node are gone. T2 and T3 are expected to pass with `YERLESIM=shard` and
   `KOPYA=2`.
+
+## 10. Cost of fsync (M2)
+
+`Kaydet` calls `fsync` twice for every record: once for `metin.dat` and once
+for `vektor.dat`. This measurement shows what that costs, and why we pay it.
+
+```bash
+bash scripts/m2-olcum.sh      # about 40 s, needs only Go and bash
+```
+
+### Method
+
+- The shipped code always calls `fsync`. The version without it is built from
+  a copy of `dugum/disk.go` in which one line of `appendAndSync` is changed,
+  using `go build -overlay`. There is no setting that turns `fsync` off.
+- **`Kaydet` alone:** `BenchmarkKaydet`, 5,000 records, no network.
+- **Whole path:** `yuk ekle -n 10000 -es 8` against one coordinator and one
+  disk node, with the fake embedder and `YERLESIM=basit`. With `shard` the
+  coordinator would add the `fsync` of its catalog to every ADD.
+- 3 rounds each, the two versions taking turns, on empty folders. A run counts
+  only if all 10,000 ADDs answer `OK`.
+
+### Result (average of 3 rounds)
+
+| Version | `Kaydet` (ms) | `Kaydet` per second | ADD per second | ADD latency (ms) |
+|---|---|---|---|---|
+| with `fsync` | 0.8131 | 1,230 | 1,194 | 6.70 |
+| without `fsync` | 0.0053 | 187,994 | 16,827 | 0.47 |
+
+Machine: AMD Ryzen 5 7535HS, WD PC SN740 512 GB NVMe, ext4, Linux 6.8.0-155,
+Go 1.26.0, on AC power, `powersave` governor.
+
+- **`Kaydet` is about 150 times slower with `fsync`.** Without it, `write` only
+  copies the record into the page cache. With it, almost all of the 0.81 ms is
+  spent waiting for the disk, about 0.4 ms per `fsync`.
+- **An ADD is about 14 times slower.** The gap is smaller because the network,
+  gRPC and the embedder take their share of the time in both versions.
+- **8 connections are not faster than one.** `Kaydet` holds `writeMutex` during
+  both `fsync` calls, so records are written one after another and an ADD also
+  waits for the ones ahead of it: 8 x 0.81 ms is about 6.5 ms, close to the
+  measured 6.70 ms.
+
+### Why the version without fsync is not acceptable
+
+`OK` promises that the record is durable. Without `fsync`, the record may exist
+only in the page cache when `OK` is sent. If the power fails or the operating
+system crashes before the kernel writes it to the disk, the record is lost
+although the client was told it is safe.
+
+The order is lost too. The kernel may write the two files in any order, so a
+vector can reach the disk before its text. Recovery then cuts both files at the
+first damaged or mismatched record, which also removes later records.
+
+`kill -9` does not show this problem: the page cache belongs to the kernel and
+survives the process, so T3 alone cannot tell the two versions apart.
