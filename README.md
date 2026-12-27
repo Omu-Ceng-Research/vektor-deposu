@@ -100,42 +100,6 @@ indeksteki konumdan okuyoruz.
 [Küme testleri T2 ve T3](odev/ODEV-METNI.md#7-test-senaryoları) ayrıca
 `scripts/cokme-testi.sh` üzerinden çalıştırılmalıdır.
 
-## Ölçümler (Görev A)
-
-### T5 ve M1: 1.000.000 vektörde arama
-
-`cmd/milyon` veri dosyalarını doğrudan üretir (her kayıtta `fsync` yapan
-`Kaydet` ile çok uzun sürerdi). `cmd/olcum` aynı aramayı `mmap` (`DiskDepo.Ara`)
-ya da `read` (`DiskDepo.AraOku`, yalnızca ölçüm için) ile çalıştırır.
-
-```bash
-docker compose build dugum
-docker compose run --rm --no-deps dugum milyon -veri /veri/olcum
-docker compose run --rm --no-deps dugum olcum -veri /veri/olcum -yontem mmap
-docker compose run --rm --no-deps dugum olcum -veri /veri/olcum -yontem read
-docker compose run --rm --no-deps dugum olcum -veri /veri/olcum -yontem mmap -soguk
-```
-
-Makine: Intel i7-13700HX, NVMe SSD (WD SN560), Windows 11 + Docker Desktop
-(WSL2 çekirdeği 6.18, 24 CPU, 7,6 GiB bellek). `k=10`, 3 tekrarın ortalaması.
-Sıcak ölçümde her tekrar 10 aramanın ortalamasıdır.
-
-| Yöntem | Sıcak önbellek | Soğuk, ilk arama | Sıcakta minor / major fault (arama başına) |
-|---|---|---|---|
-| `mmap` | 477 ms | 660 ms | ~690 / 0 |
-| `read` | 661 ms | 971 ms | ~4900 / 0 |
-
-**Yorum.** `read` her aramada 1,5 GB'ı çekirdeğin sayfa önbelleğinden kendi
-tamponumuza kopyalar. `mmap` aynı sayfaları doğrudan okur, kopya yoktur; fark
-(~180 ms) esas olarak bu kopyadır. Sıcak önbellekte major fault yoktur, çünkü
-sayfalar zaten bellektedir. Soğuk ölçümde `posix_fadvise(DONTNEED)` kullanıldı.
-WSL2'nin sanal diski Windows tarafında da önbelleklenebildiği için "soğuk"
-değerler gerçek diskten okumaya göre iyimser olabilir.
-
-**T5:** `mmap` araması 1 milyon vektörde sıcak önbellekte ~0,48 s, sınır 2 s.
-Bu süre düğümdeki `Ara` çağrısıdır; koordinatör üzerinden `ASK 10` ile henüz
-ölçülmedi.
-
 ### Kart 3 — Düğüm kurtarma provası (Emirkan Çelik)
 
 **İki deneyde de düğüm yeniden açıldı ve onay alan tüm metinler doğru okundu.**
@@ -197,6 +161,42 @@ ve yeniden `fsync` çağrıldığını gördük. İki çağrı da 0 döndürdü.
   tam boyda görünse bile ID’leri farklıysa düğüm dosyaları kesmeden açılışı
   durdurur. Yalnızca bu uyuşmazlıktan kaydın OK alıp almadığı anlaşılamaz.
   Bu yüzden herhangi bir kayıt silinmeden önce dosyalar incelenmelidir.
+
+## Ölçümler (Görev A)
+
+### T5 ve M1: 1.000.000 vektörde arama
+
+`cmd/milyon` veri dosyalarını doğrudan üretir (her kayıtta `fsync` yapan
+`Kaydet` ile çok uzun sürerdi). `cmd/olcum` aynı aramayı `mmap` (`DiskDepo.Ara`)
+ya da `read` (`DiskDepo.AraOku`, yalnızca ölçüm için) ile çalıştırır.
+
+```bash
+docker compose build dugum
+docker compose run --rm --no-deps dugum milyon -veri /veri/olcum
+docker compose run --rm --no-deps dugum olcum -veri /veri/olcum -yontem mmap
+docker compose run --rm --no-deps dugum olcum -veri /veri/olcum -yontem read
+docker compose run --rm --no-deps dugum olcum -veri /veri/olcum -yontem mmap -soguk
+```
+
+Makine: Intel i7-13700HX, NVMe SSD (WD SN560), Windows 11 + Docker Desktop
+(WSL2 çekirdeği 6.18, 24 CPU, 7,6 GiB bellek). `k=10`, 3 tekrarın ortalaması.
+Sıcak ölçümde her tekrar 10 aramanın ortalamasıdır.
+
+| Yöntem | Sıcak önbellek | Soğuk, ilk arama | Sıcakta minor / major fault (arama başına) |
+|---|---|---|---|
+| `mmap` | 477 ms | 660 ms | ~690 / 0 |
+| `read` | 661 ms | 971 ms | ~4900 / 0 |
+
+**Yorum.** `read` her aramada 1,5 GB'ı çekirdeğin sayfa önbelleğinden kendi
+tamponumuza kopyalar. `mmap` aynı sayfaları doğrudan okur, kopya yoktur; fark
+(~180 ms) esas olarak bu kopyadır. Sıcak önbellekte major fault yoktur, çünkü
+sayfalar zaten bellektedir. Soğuk ölçümde `posix_fadvise(DONTNEED)` kullanıldı.
+WSL2'nin sanal diski Windows tarafında da önbelleklenebildiği için "soğuk"
+değerler gerçek diskten okumaya göre iyimser olabilir.
+
+**T5:** `mmap` araması 1 milyon vektörde sıcak önbellekte ~0,48 s, sınır 2 s.
+Bu süre düğümdeki `Ara` çağrısıdır; koordinatör üzerinden `ASK 10` ile henüz
+ölçülmedi.
 
 ## 1. Gereksinimler
 
