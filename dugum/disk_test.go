@@ -412,3 +412,32 @@ func TestEszamanliAyniID(t *testing.T) {
 	d, _ = depoAc(t, dizin)
 	metniDogrula(t, d, 7, metin)
 }
+
+func TestVektorYenidenAcilincaBaytlarKorunur(t *testing.T) {
+	dizin := t.TempDir()
+	const id uint64 = 0x0102030405060708
+	const metin = "Vektörün tamamı korundu mu?"
+	sayilar := make([]float32, vektor.Boyut)
+	for i := range sayilar {
+		sayilar[i] = float32(2*i-(vektor.Boyut-1)) / 512
+	}
+	beklenen := vektor.Kodla(sayilar)
+	d, kapat := depoAc(t, dizin)
+	if err := d.Kaydet(id, metin, bytes.Clone(beklenen)); err != nil {
+		t.Fatal(err)
+	}
+	kapat()
+
+	d, _ = depoAc(t, dizin)
+	metniDogrula(t, d, id, metin)
+	kayit := oku(t, filepath.Join(dizin, "vektor.dat"))
+	if len(kayit) != 8+vektor.Bayt {
+		t.Fatalf("Vektör kaydı %d bayt, beklenen %d", len(kayit), 8+vektor.Bayt)
+	}
+	if gelen := binary.LittleEndian.Uint64(kayit[:8]); gelen != id {
+		t.Fatalf("Vektör ID %d, beklenen %d", gelen, id)
+	}
+	if !bytes.Equal(kayit[8:], beklenen) {
+		t.Fatal("Yeniden açılışta vektör baytları ilk yazılan değerle uyuşmuyor")
+	}
+}

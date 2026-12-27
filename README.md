@@ -136,6 +136,68 @@ değerler gerçek diskten okumaya göre iyimser olabilir.
 Bu süre düğümdeki `Ara` çağrısıdır; koordinatör üzerinden `ASK 10` ile henüz
 ölçülmedi.
 
+### Kart 3 — Düğüm kurtarma provası (Emirkan Çelik)
+
+**İki deneyde de düğüm yeniden açıldı ve onay alan tüm metinler doğru okundu.**
+`YERLESIM=basit` tek kopya kullandığı için `KOPYA=2` ayarına rağmen deneyler
+`R=1` ile çalıştı. [Resmî T3](odev/ODEV-METNI.md#7-test-senaryoları) için
+`R=2` ile ayrıca deneme yapılması gerekiyor.
+
+**Ortam ve yöntem.** `e54779e` sürümünü Apple M2, 8 GiB RAM, SSD, macOS
+27.0.1 ve Go 1.27.2 ile denedik. Docker Desktop üzerinde tek bir Linux arm64
+konteynerinde beş disk düğümü, bir koordinatör ve sahte embedder çalıştırdık.
+Her turda sekiz bağlantıdan ADD yükü sürerken rastgele seçilen bir düğümü
+`SIGKILL` ile durdurduk. Aynı kimlik ve veri diziniyle yeniden açtık.
+O ana kadar OK alan bütün ID’leri GET ile okuduk. Ayrıca geri dönen düğüme
+doğrudan yeni bir kayıt yazıp okuduk.
+
+| Deney | Tur | Hedef düğüm | ADD | OK | YETERSIZ_KOPYA | O turda OK alıp GET ile doğrulanan |
+|---|---|---|---:|---:|---:|---:|
+| 1 | 1 | 3 | 2.000 | 1.680 | 320 | 1.680 |
+| 1 | 2 | 1 | 2.000 | 1.670 | 330 | 1.670 |
+| 1 | 3 | 5 | 2.000 | 1.675 | 325 | 1.675 |
+| 2 | 1 | 5 | 2.000 | 1.646 | 354 | 1.646 |
+| 2 | 2 | 4 | 2.000 | 1.671 | 329 | 1.671 |
+| 2 | 3 | 2 | 2.000 | 1.685 | 315 | 1.685 |
+
+İlk deneyde 5.025, ikincisinde 5.002 yük isteği OK aldı. Tabloda izleme
+isteği ve düğüme doğrudan yazılan kayıtlar yok. İlk deneyde istemci ilk
+uyuşmazlıkta duracak şekilde metinleri karşılaştırdı. Konsoldaki kayıp ve
+yanlış sayaçları sabitti. İkinci deneyde sayaçları gerçek yanıtlardan
+hesapladık ve ham yanıtları sakladık. İzleme kaydıyla birlikte 5.003 farklı
+ID’yi doğruladık. Önceki turların tekrar okumalarıyla toplam 9.968 GET
+yanıtında eksik veya yanlış metin görmedik.
+
+**Açılışta ne değişti?** İlk deneyde süreç durduktan hemen sonra ve düğüm
+yeniden açıldıktan sonra dosya boylarını ölçtük.
+
+| Düğüm | metin.dat önce → sonra (bayt) | vektor.dat önce → sonra (bayt) |
+|---|---:|---:|
+| 3 | 3.496 → 3.496 | 117.344 → 117.344 |
+| 1 | 23.870 → 23.870 | 801.336 → 801.336 |
+| 5 | 39.238 → 39.192 | 1.315.488 → 1.315.488 |
+
+Düğüm 5 açılışta metin dosyasının sonundan 46 bayt kesti. Bu düğümdeki
+852 onaylı kaydın her biri için 16 bayt başlık ve metnin UTF-8 bayt sayısını
+topladık. Sonuç açılış sonrası boyutla aynıydı (39.192 bayt).
+Tek bir kayıt için `strace` ile önce `metin.dat` dosyasına 42 bayt yazıldığını
+ve `fsync` çağrıldığını, ardından `vektor.dat` dosyasına 1.544 bayt yazıldığını
+ve yeniden `fsync` çağrıldığını gördük. İki çağrı da 0 döndürdü.
+
+#### Deneyin sınırları
+
+- Tek düğümün yazma onayıyla OK dönüldü ve katalog bellekte tutuldu.
+  Düğüm kapalıyken oradaki tek kopyaya erişilemez. İki ayrı düğümden ve
+  kalıcı katalogdan onay alan shard yerleşimiyle T3 tekrarlanmalıdır.
+- Yük altında metinleri, CRC32 değerlerini, ID’leri ve kayıt boylarını
+  kontrol ettik. `TestVektorYenidenAcilincaBaytlarKorunur` ayrıca normal
+  kapatma ve yeniden açma sonrasında tek bir vektörün 1.536 baytını karşılaştırır.
+- `kill -9` süreci durdurur, çekirdeğin sayfa önbelleğini temizlemez.
+  Fiziksel güç kesintisini sınamadık. Böyle bir kesintiden sonra iki kayıt
+  tam boyda görünse bile ID’leri farklıysa düğüm dosyaları kesmeden açılışı
+  durdurur. Yalnızca bu uyuşmazlıktan kaydın OK alıp almadığı anlaşılamaz.
+  Bu yüzden herhangi bir kayıt silinmeden önce dosyalar incelenmelidir.
+
 ## 1. Gereksinimler
 
 - Docker Desktop (Windows, macOS) ya da Docker Engine (Linux)
@@ -233,6 +295,79 @@ harcadığı için sizin kodunuzun süresini gölgelemektedir.
 - `yuk` bilgisayarınızdan da çalıştırılabilmektedir: `go run ./cmd/yuk -adres 127.0.0.1:7000 sor -n 100`.
 - `onbellek bosalt`, `posix_fadvise(POSIX_FADV_DONTNEED)` ile yalnızca verilen dosyanın sayfalarını atmaktadır; `echo 3 > /proc/sys/vm/drop_caches` gibi bütün sistemi etkilememekte ve Docker Desktop'ta da çalışmaktadır. Ardından `onbellek durum` ile %0'a indiği doğrulanmalıdır.
 - `strace-dugum.sh` çıktısı `strace-dugum-<no>.txt` dosyasına da yazılmaktadır. R=2 ve 5 düğümde her kayıt yalnızca 2 düğüme gittiği için seçilen düğüm isteklerin bir kısmını görmektedir.
+
+### 4.2 M2 — Her kayıtta `fsync` beklemenin maliyeti
+
+Üç tekrarda tek düğüm, her kayıt için iki kez `fsync` beklediğinde saniyede
+yaklaşık **2.500 kayıt** yazdı (2.311–2.583 kayıt/sn). Yalnızca deney kopyasında
+bu iki beklemeyi kaldırdığımızda ortalama yaklaşık **512.000 kayıt/sn** oldu
+(497.875–521.760 kayıt/sn). Aralıklar üç turda gözlenen en düşük ve en yüksek
+hızları gösteriyor.
+
+| Ölçüm | Kayıt başına `fsync` | 1. tur | 2. tur | 3. tur | Ortalama | Örnek standart sapması |
+|---|---|---:|---:|---:|---:|---:|
+| Tek düğüm, Kaydet/sn | 2 | 2.521,6 | 2.583,3 | 2.310,6 | 2.471,8 | 143,0 |
+| Tek düğüm, Kaydet/sn | 0 | 497.874,7 | 515.862,8 | 521.759,6 | 511.832,3 | 12.442,1 |
+| Beş düğüm, ADD/sn | 2 | 2.583,8 | 2.558,0 | 2.653,6 | 2.598,5 | 49,5 |
+| Beş düğüm, ADD/sn | 0 | 9.403,7 | 10.631,1 | 10.244,1 | 10.093,0 | 627,5 |
+
+Üç turun hızlarından aritmetik ortalamayı ve örnek standart sapmasını
+hesapladık. Her turda önce açık, ardından kapalı koşulu çalıştırdık.
+
+**Ortam ve sürüm**
+
+Apple M2, 8 GB RAM, SSD, macOS 27.0.1, Docker Desktop (Linux 7.0.14-linuxkit,
+ARM64, 8 sanal CPU, 3,82 GiB RAM), Docker Engine 29.10.1 ve Go 1.27.2
+kullandık. Her deneme yeni bir ext4 Docker biriminde başladı.
+Ölçüm programını `7c8006b` kaynak ağacına ekledik. Bu sürümdeki
+`dugum/disk.go` ile iki dalın ortak atası `e54779e` içindeki dosyanın
+SHA-256 değerleri aynı. İki sürüm arasında yalnızca README değişti.
+
+**Tek düğüm**
+
+[Ölçüm programı](cmd/kaydet-olcum/main.go) 10.000 farklı ID
+için önceden hazırlanan metinleri ve aynı birim vektörü sırayla kaydetti.
+Yalnızca `Kaydet` döngüsünü zamanladık. Her çalıştırmadan sonra vektör dosyasının
+boyunu kontrol ettik, depoyu yeniden açtık ve 10.000 metni `Getir` ile doğruladık.
+Ayrı 100 kayıtlık ısınma ve üç kayıtlık `strace` kontrolü süreye dahil edilmedi.
+
+**Küme**
+
+Beş disk düğümü, `YERLESIM=basit` (tek kopya), `sahte-embedder` ve
+sekiz bağlantı kullandık. Her turda aynı ID aralığına 10.000 isteğin tamamı
+`OK` döndü. `STATS` toplamı 0'dan 10.000'e çıktı. Uçtan uca `ADD` hızına ağ,
+koordinatör ve vektör üretimi de dahildir. `fsync` açıkken 2.558–2.654 ADD/sn,
+kapalıyken 9.404–10.631 ADD/sn gözledik.
+
+**Yorum**
+
+`fsync` beklemeleri kalkınca üç turun ortalama hızı tek düğümde yaklaşık
+200 kat, kümede yaklaşık 4 kat arttı. Kümede ağ ve koordinatörün yaptığı iş
+devam ediyor. Tek düğümde `fsync` kapalıyken 10.000 kayıt yaklaşık 20 ms
+sürdü. Bu kısa deneyde yazılar işletim sisteminin önbelleğine sığabiliyor.
+Bu yüzden sonucu diskin sürekli yazma hızı olarak yorumlayamayız.
+
+**Komutlar**
+
+Her koşulda ilgili Linux programlarını konteynere `/m2` altında
+salt okunur bağladık. Kümede yalnızca düğüm programını değiştirdik.
+
+```bash
+# Tek düğüm konteynerinde
+/m2/kaydet-olcum -n 10000 -veri /veri
+# Her tur için yeni kurulan kümede, ana makineden
+docker compose exec -T koordinator yuk ekle -n 10000 -es 8
+```
+
+**Neden teslimde açık kalıyor?**
+
+Normal sürümde önce `metin.dat`, sonra
+`vektor.dat` yazılır ve her yazıdan sonra `fsync` beklenir. Geçici kopyada
+yalnızca `yazVeDiskeIsle` içindeki `f.Sync()` atlandı. Üç kaydın sistem çağrısı
+izinde veri dosyaları için sırasıyla altı ve sıfır `fsync` gördük. `write`
+başarılı olsa bile elektrik kesilirse önbellekteki veri kaybolabilir ve istemci
+`OK` aldığı kaydı bulamayabilir. Normal yeniden açılış bu riski sınamaz.
+Teslim kodu her iki dosyayı da eşitlemeye devam ediyor.
 
 ## 5. Ayarlar
 
