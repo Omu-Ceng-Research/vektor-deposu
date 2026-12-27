@@ -1,0 +1,2 @@
+# Scriptler konteynerde (Linux) çalıştığı için bütün metin dosyaları LF ile tutulmaktadır.
+* text=auto eol=lf
