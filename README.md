@@ -276,6 +276,68 @@ ve skoru döndürdü; örnek `GET` istekleri de kalan kopyadan doğru metni okud
 4018 / 3953`, ölçüte uyuyor. `dugum-3` öldürüldükten sonra 10.000 `GET`'in hepsi
 `TEXT` döndü ve 20 sabit sorgunun `ASK 10` sonuçları öncekiyle aynı kaldı.
 
+### Görev B — Kalıcı katalog ve T4 (Emirkan Çelik)
+
+**Koordinatör neyi saklıyor?** [Katalog](koordinator/katalog.go), her
+kaydın shard numarasını ve yazmayı gerçekten onaylayan düğümleri tutar.
+Örneğin deneydeki `5 26 2 4 3 96b32ed7` satırı, ID 5'in shard 26'da
+olduğunu ve iki kopyasının 4 ve 3 numaralı düğümlerde bulunduğunu gösterir.
+Son alan, önceki alanların aralarındaki boşluklarla birlikte CRC32 değeridir.
+Metin ve vektör koordinatörde saklanmaz.
+
+**Ne zaman OK dönüyor?** Aynı ID için eşzamanlı istekleri `ShardYerlesim`
+ayırt eder. `R` farklı düğümden onay gelince koordinatör `katalog.log` sonuna
+bir satır ekler ve `fsync` bekler. Ancak bundan sonra kaydı bellekteki
+kataloğa ekler ve başarı döner.
+
+**Yazma veya eşitleme hatası.** Koordinatör `ERROR` döner ve başarısız kaydı
+çalışan süreçte görünür yapmaz. Dosyayı yazma öncesindeki boyuna kesip
+kesme işlemini de `fsync` ile kalıcılaştırmayı dener. Geri alma başarılı olsa
+bile depolama hatası sürebileceğinden yeniden açılışa kadar yeni yazmaları
+durdurur. Geri alma da başarısız olur ve dosyada tam, geçerli bir satır
+kalırsa koordinatör yeniden açıldığında bu satırı yükleyebilir. Bu durumda
+istemci `ERROR` almış olsa bile kayıt görünür olabilir.
+
+**Yeniden açılış ve shard haritası.** Koordinatör `katalog.log` dosyasından
+her kaydın shard numarasını ve gerçek kopyalarının düğüm kimliklerini okur.
+Böylece eski kayıtların yedek kopyaları da bulunabilir. Sonunda satır sonu
+eksik bir kayıt varsa yalnızca bu kuyruğu keser. Tam satırda CRC32, shard,
+kopya sayısı veya kimlik hatası varsa dosyayı kesmeden açılışı durdurur.
+
+Koordinatör yeni kayıtlar için [shard haritasını](koordinator/harita.go)
+`shard.harita` dosyasından yükler. Harita yeni yazma hedeflerini belirler.
+`katalog.log` ise her eski kaydın gerçekten hangi düğümlere yazıldığını
+gösterir. İki deneyde de 64 shard için kaydedilen eşlemeleri kontrol ettik.
+Koordinatörü durdurmadan önceki ve yeniden başlattıktan sonraki
+`shard.harita` dosyaları bayt bayt aynıydı.
+
+**T4 ve yük altında çökme deneyi.** Docker Desktop üzerinde beş disk düğümü,
+`YERLESIM=shard`, `KOPYA=2`, `sahte-embedder` ve sekiz istemci bağlantısı
+kullandık. İki deneyi ayrı boş kümelerde yaptık. Her seferinde yalnızca
+koordinatörü `SIGKILL` ile durdurduk (çıkış kodu 137). Aynı veri alanıyla
+yeniden başlatıp her `OK` alınan ID için `GET` yanıtını beklenen metinle
+karşılaştırdık.
+
+| Deney | Alınan OK | Açılışta TOPLAM | Doğru metin | Yeni ADD ve GET |
+|---|---:|---:|---:|---|
+| T4, 5.000 ADD sonrasında | 5.000 | 5.000 | 5.000/5.000 | GEÇTİ |
+| ADD sürerken koordinatörü durdurma | 693 | 694 | 693/693 | GEÇTİ |
+
+T4'te tekrar gönderilen ID 1 için `ERROR VAR` döndü. Yeni ID 9000000 için
+`ADD` ve `GET` başarılı oldu, `TOPLAM` 5.001'e çıktı. Yük deneyinde sekiz
+isteğin yanıtı alınamadı. Bu sekiz ID için yeniden başlatma sonrası ayrıca
+`GET` gönderdik. Katalogdaki ID 701 beklenen metni verdi. Katalog dışında
+kalan yedi ID için `NOT_FOUND` döndü. Koordinatör satırı yazdıktan sonra
+istemci yanıtı almadan durabilir. Bu nedenle sekiz isteği de onaylı kayıt
+sayısının dışında tuttuk.
+
+`TestKatalogEksikOnayYenidenAcilis` birim testi, tek düğümde bulunan ancak
+katalogda olmayan bir kaydın yeniden açılışta `Getir` ile bulunamadığını
+ve `Sor` sonuçlarında yer almadığını doğrular.
+
+[Katalog testleri](koordinator/katalog_test.go) Linux'ta
+`go test ./koordinator -run TestKatalog -count=1 -v` ile çalıştırılabilir.
+
 ## 1. Gereksinimler
 
 - Docker Desktop (Windows, macOS) ya da Docker Engine (Linux)
