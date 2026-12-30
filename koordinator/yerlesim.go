@@ -213,7 +213,8 @@ func nodesOfShard(shard int, nodes []Uye, replicaCount int) []Uye {
 // Time: O(n * r) for n known nodes and r copies, plus at most n groups of
 // up to saveTimeout each and one fsync.
 // Space: O(n).
-// Syscalls: pwrite64 and fsync through catalog.commit
+// Syscalls: pwrite64 and fsync through catalog.commit, which also calls
+// fallocate once per 32768 records; see saveOnNode for the node calls
 func (placement *ShardYerlesim) Ekle(ctx context.Context, id uint64, text string, vector []byte) error {
 	if reserveError := placement.recordCatalog.reserve(id); reserveError != nil {
 		return reserveError
@@ -370,8 +371,8 @@ func (placement *ShardYerlesim) saveOnNodes(ctx context.Context, saveRequest *ku
 // Author: TASK-3
 // Time: O(1), plus up to saveTimeout of waiting.
 // Space: O(1).
-// Syscalls: none in this goroutine; gRPC's own goroutines write the request
-// to the node's socket and read the reply
+// Syscalls: none in this goroutine; gRPC's own goroutines connect to the
+// node on the first call, write the request to its socket and read the reply
 func (placement *ShardYerlesim) saveOnNode(ctx context.Context, saveRequest *kumepb.KaydetIstek, node Uye) error {
 	nodeClient, clientError := placement.kume.Istemci(node.ID)
 	if clientError != nil {
@@ -446,8 +447,8 @@ func liveFirst(copyNodeIDs []uint32, allNodes []Uye) []uint32 {
 // Author: TASK-3
 // Time: O(1), plus up to getTimeout of waiting.
 // Space: O(1) besides the returned text.
-// Syscalls: none in this goroutine; gRPC's own goroutines write the request
-// to the node's socket and read the reply
+// Syscalls: none in this goroutine; gRPC's own goroutines connect to the
+// node on the first call, write the request to its socket and read the reply
 func (placement *ShardYerlesim) readFromNode(ctx context.Context, id uint64, nodeID uint32) (string, bool) {
 	nodeClient, clientError := placement.kume.Istemci(nodeID)
 	if clientError != nil {
@@ -536,8 +537,8 @@ func (placement *ShardYerlesim) askNodes(ctx context.Context, askRequest *kumepb
 // Author: TASK-3
 // Time: O(1), plus up to askTimeout of waiting.
 // Space: O(1) besides the returned results.
-// Syscalls: none in this goroutine; gRPC's own goroutines write the request
-// to the node's socket and read the reply
+// Syscalls: none in this goroutine; gRPC's own goroutines connect to the
+// node on the first call, write the request to its socket and read the reply
 func (placement *ShardYerlesim) askNode(ctx context.Context, askRequest *kumepb.AraIstek, node Uye) ([]*kumepb.Sonuc, error) {
 	nodeClient, clientError := placement.kume.Istemci(node.ID)
 	if clientError != nil {
