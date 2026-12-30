@@ -195,8 +195,22 @@ WSL2'nin sanal diski Windows tarafında da önbelleklenebildiği için "soğuk"
 değerler gerçek diskten okumaya göre iyimser olabilir.
 
 **T5:** `mmap` araması 1 milyon vektörde sıcak önbellekte ~0,48 s, sınır 2 s.
-Bu süre düğümdeki `Ara` çağrısıdır; koordinatör üzerinden `ASK 10` ile henüz
-ölçülmedi.
+Bu süre düğümdeki `Ara` çağrısıdır.
+
+**T5, koordinatör üzerinden:** tek düğüm (`DEPO=disk`), `YERLESIM=shard`,
+`KOPYA=1`, `sahte-embedder`, 1.000.000 kayıt, aynı makine. `yuk sor -n 100 -k 10`
+bir ısınma turundan sonra 3 kez çalıştırıldı; 300 sorgunun hepsi `1/1` cevap aldı.
+
+| Tur | p50 | p95 | en çok |
+|---|---|---|---|
+| 1 | 461 ms | 499 ms | 541 ms |
+| 2 | 455 ms | 472 ms | 486 ms |
+| 3 | 452 ms | 502 ms | 530 ms |
+
+Sınır 2 s, T5 geçiyor. Kayıtlar `ADD` ile değil, hazır dosya olarak yüklendi
+(ödev yükleme yöntemini serbest bırakıyor): düğüm dosyaları `milyon` ile,
+koordinatörün `katalog.log` dosyası aynı ID'ler için `id shard 1 1 crc32`
+satırlarıyla geçici bir script'le üretildi.
 
 ### Görev B — Shard koordinasyonu ve savunma notları (Elif Gültek)
 
