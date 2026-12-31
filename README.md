@@ -48,10 +48,11 @@ git tag v1.0 && git push origin v1.0      # teslim
 | Tek komutla çalıştırma | `docker-compose.yml`, `Dockerfile`, `.env` | hazır |
 | Ölçüm ve test araçları (`yuk`, `onbellek`, `strace-dugum.sh`) | `cmd/yuk`, `cmd/onbellek`, `scripts/strace-dugum.sh` | hazır |
 | **Görev A:** sistem çağrılarıyla diske yazma | `dugum/disk.go` | yazıldı, bkz. [bölüm 12](#12-durable-storage-on-a-node-task-a) |
-| **Görev B:** shard koordinasyonu, katalog | `koordinator/yerlesim.go` | **★ sizin** |
+| **Görev B:** shard koordinasyonu, katalog | `koordinator/yerlesim.go`, `koordinator/catalog.go` | yazıldı |
 | Çökme testi scripti | `scripts/cokme-testi.sh` | yazıldı, bkz. [bölüm 9](#9-crash-test-scriptscokme-testish) |
 | `fsync` ölçümü (M2) | `scripts/m2-olcum.sh` | yazıldı, bkz. [bölüm 10](#10-cost-of-fsync-m2) |
 | Düğüm çökme testi (T3) | `scripts/t3-dugum.sh` | yazıldı, bkz. [bölüm 11](#11-crash-recovery-of-one-node-t3) |
+| Yük dengesi testi (T1) | `scripts/t1-denge.sh` | yazıldı, bkz. [bölüm 13](#13-load-balance-t1) |
 | Geçici yerine-koyucular | `dugum/bellek.go`, `koordinator/basit_yerlesim.go` | hazır, sonra kullanılmayacak |
 
 ## 1. Gereksinimler
@@ -577,4 +578,61 @@ recovery: kept 1 records, cut 29 bytes from metin.dat and 1444 bytes from vektor
   matching `crc32`. Recovery still cuts it unless the vector record has id 0
   too, but `Getir` does not compare the id in the header, so it would return an
   empty text instead of an error.
+
+## 13. Load balance (T1)
+
+```bash
+bash scripts/t1-denge.sh         # about 95 s, needs only Go and bash
+bash scripts/t1-denge.sh disk    # the same with DiskDepo, slower
+```
+
+T1 passes when all 10,000 ADDs answer `OK` and every node holds between 0.8
+and 1.2 times the average number of records.
+
+### Method
+
+- 1 coordinator with `YERLESIM=shard` and `KOPYA=2`, 5 nodes that keep the
+  records in memory, and the fake embedder.
+- The ADDs are sent with `yuk ekle -n 10000 -es 8` (ids 1000000 to 1009999).
+- The script reads `STATS` when the counts of the 5 nodes add up to 20,000,
+  because the nodes report their counts with a heartbeat every 2 s.
+
+### Result
+
+```
+ADD: 10000 of 10000 answered OK
+DUGUM 1 127.0.0.1:7511 CANLI 4018
+DUGUM 2 127.0.0.1:7512 CANLI 4024
+DUGUM 3 127.0.0.1:7513 CANLI 4004
+DUGUM 4 127.0.0.1:7514 CANLI 3986
+DUGUM 5 127.0.0.1:7515 CANLI 3968
+TOPLAM 10000
+T1 (memory): GECTI  (10000 ADDs OK, every node inside 0.8 to 1.2 times the average)
+```
+
+### Calculation
+
+- Copies in the cluster: 10,000 records x 2 copies = 20,000
+- Average per node: 20,000 / 5 = 4,000
+- Allowed: 4,000 x 0.8 = 3,200 to 4,000 x 1.2 = 4,800
+
+| Node | Records | Records / average | Difference | Allowed |
+|---|---|---|---|---|
+| 1 | 4,018 | 1.004 | +0.4% | yes |
+| 2 | 4,024 | 1.006 | +0.6% | yes |
+| 3 | 4,004 | 1.001 | +0.1% | yes |
+| 4 | 3,986 | 0.997 | -0.4% | yes |
+| 5 | 3,968 | 0.992 | -0.8% | yes |
+
+The largest difference is 0.8%, and the limit is 20%.
+
+### Why the load is even
+
+- Every id is hashed to one of 256 shards, so ids that follow each other are
+  spread over all shards.
+- The shards are given to the nodes in turn. With 5 nodes and 2 copies, two
+  nodes hold 103 shards and three nodes hold 102.
+- The place of a record depends only on its id and the node list. While all
+  nodes are alive and no save fails, the same ids give the same counts on every
+  run, with memory or disk nodes.
 
