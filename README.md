@@ -55,6 +55,10 @@ git tag v1.0 && git push origin v1.0      # teslim
 | Yük dengesi testi (T1) | `scripts/t1-denge.sh` | yazıldı, bkz. [bölüm 13](#13-load-balance-t1) |
 | Sistem çağrısı ölçümü (M3) | `scripts/m3-olcum.sh` | yazıldı, bkz. [bölüm 16](#16-system-calls-of-one-node-m3) |
 | Çok makineli kurulum | `scripts/kume-makinesi.sh`, `scripts/dil-modeli.sh` | bkz. [bölüm 7](#7-grupta-çok-makineli-çalıştırma) ve [bölüm 17](#17-running-on-four-machines) |
+| **Test ve ölçüm matrisi (T1–T6, M1–M5, ek testler)** | `scripts/t6-ag.sh`, `scripts/ek-testler.sh`, `cmd/clustertest` | bkz. [bölüm 18](#18-test-and-measurement-matrix) |
+| 1.000.000 vektör: T5 ve M1 | `cmd/millionloader`, `cmd/m1bench` | yazıldı, bkz. [bölüm 19](#19-one-million-vectors-t5-and-m1) |
+| Bonus ölçümler: M4, M5 | `scripts/m4-olcum.sh`, `cmd/m5bench` | yazıldı, bkz. [bölüm 20](#20-ask-with-1-3-and-5-nodes-m4) ve [bölüm 21](#21-fast-disk-io-and-zero-copy-m5) |
+| İş bölümü | | bkz. [bölüm 22](#22-work-split-iş-bölümü) |
 | Geçici yerine-koyucular | `dugum/bellek.go`, `koordinator/basit_yerlesim.go` | hazır, sonra kullanılmayacak |
 
 ## 1. Gereksinimler
@@ -408,8 +412,8 @@ hard disk, ext4, Linux 7.3.9, Go 1.27.5.
 | `YERLESIM=basit bash scripts/cokme-testi.sh 5 32 1000 30 memory` | KALDI | KALDI | KALDI |
 
 The first and the last run were on `tmpfs`, the second one on the hard disk, which
-manages about 7 ADDs per second. T2 and T3 with 10,000 records are in
-[section 14](#14-distribution-and-query-task-b).
+manages about 7 ADDs per second. All three with 10,000 records are in
+[section 18](#18-test-and-measurement-matrix).
 
 ## 10. Cost of fsync (M2)
 
@@ -1075,11 +1079,312 @@ their records in memory and ran without Docker.
 | Cable of a machine with 2 nodes pulled | some GETs answer `ERROR ERISILEMEZ`, until the cable is back |
 | A node that announces an address nobody can reach | `CANLI` with 0 records, ADD still works through the other nodes |
 
-With two real computers on one wired network (100 Mbit/s), the
-coordinator on one answered `ANSWER` through the language model on the other
-(`dil-modeli.sh kucuk`) in 0.5 to 1.4 s. The wired network had no internet access;
-it is only needed for the downloads.
+The same tests on a real network, with four computers and the real models, are in
+[section 18](#the-real-network-with-the-real-models). For the lab, start the cluster
+and run this on any machine; it says when to kill a node:
 
-This shows that the program works over a network between four addresses. It does
-not replace T6: storage nodes on four real computers, their firewalls and Docker
-are still to be tried by the whole group.
+```bash
+bash scripts/t6-ag.sh 10.0.0.5        # T1 and T2 on the running cluster
+```
+
+## 18. Test and measurement matrix
+
+Everything the assignment asks for in sections 7 and 8, the bonus measurements,
+and extra failure tests. All rows were run on 31 December 2026 on the machine
+below, except M2. `GECTI` means passed.
+
+### Tests of the assignment
+
+| # | Setup | Command | Result |
+|---|---|---|---|
+| T1 | 5 nodes, 2 copies, 10,000 ADDs, memory | `bash scripts/t1-denge.sh` | **GECTI**, largest difference from the average 0.8% ([section 13](#13-load-balance-t1)) |
+| T1 | the same with `DiskDepo` | `bash scripts/t1-denge.sh disk` | **GECTI** |
+| T2 | 10,000 GETs and 20 ASKs after `kill -9` of a node | `bash scripts/cokme-testi.sh 5 32 10000 180 memory` | **GECTI** |
+| T3 | node killed at ADD 5,258 of 10,000 | the same run | **GECTI**, all 10,000 ids readable |
+| T4 | coordinator killed after 5,000 ADDs and again at ADD 7,609 | the same run | **GECTI**, all 10,000 ids readable |
+| T2, T3, T4 | the same with `DiskDepo`; kills at ADD 7,157 (node) and 5,000 and 8,031 (coordinator) | `bash scripts/cokme-testi.sh 5 32 10000 180 disk` | **GECTI**, **GECTI**, **GECTI** |
+| T3 | one disk node, 10 kills on the same files | `bash scripts/t3-dugum.sh` | **GECTI**, all 149,942 ids readable ([section 11](#11-crash-recovery-of-one-node-t3)) |
+| T5 | 1 node, 1,000,000 vectors (1.5 GB) | `go run ./cmd/millionloader -dir <folder>` | **GECTI**, 550 ms, limit 2,000 ms ([section 19](#19-one-million-vectors-t5-and-m1)) |
+| T5 | the same through the coordinator, 1,000,000 ADDs | see section 19 | **GECTI**, 549 ms on average |
+| T6 | rehearsal on the real network, T1 and T2 with 10,000 records | `bash scripts/t6-ag.sh <coordinator>` | **GECTI**, **GECTI** (below) |
+
+T1 to T4 with 10,000 records ran in a RAM folder (`tmpfs`), where `fsync` costs
+nothing: `kill -9` does not empty the page cache, so the result of these tests does
+not depend on the disk. With 200 records they also pass on the hard disk
+([section 9](#9-crash-test-scriptscokme-testish)).
+
+### Measurements
+
+| # | Question | Answer in one line | Details |
+|---|---|---|---|
+| M1 | `read` or `mmap` for the search? | `mmap` needs 537 ms, `read` 786 ms (warm); with a cold cache the disk decides, 26 s and 29 s | [section 19](#19-one-million-vectors-t5-and-m1) |
+| M2 | What does `fsync` cost? | `Kaydet` is 150 times slower with it, an ADD 14 times (NVMe) | [section 10](#10-cost-of-fsync-m2) |
+| M3 | Which system calls does a node make? | 2 `fsync` per `Kaydet`, 40 `pread64` per `Ara` | [section 16](#16-system-calls-of-one-node-m3) |
+| M4 (bonus) | Does scatter-gather scale? | 5 nodes answer 3.7 times faster than 1 for the same records | [section 20](#20-ask-with-1-3-and-5-nodes-m4) |
+| M5 (bonus) | `writev`, `fdatasync`, `madvise`, `sendfile`? | `fdatasync` is twice as fast, but only if the file was grown before; `sendfile` needs an eighth of the kernel CPU; `madvise` changes nothing here | [section 21](#21-fast-disk-io-and-zero-copy-m5) |
+
+### The real network, with the real models
+
+31 December 2026, one Ethernet network with 100 Mbit/s, four computers:
+
+| Computer | Ran |
+|---|---|
+| 192.168.1.33 | language model (`dil-modeli.sh kucuk`) |
+| 192.168.1.34 | coordinator with `model-embedder`, nodes 341 and 342 (`-depo disk`) |
+| 192.168.1.35 | node 351 |
+| 192.168.1.36 | nodes 361 and 362 |
+
+| Test | Result |
+|---|---|
+| T1: 10,000 ADDs, 16 connections | all `OK`, 92 per second; nodes at 4,235, 4,265, 4,247, 4,266 and 4,261 records, 0.995 to 1.003 times the average |
+| T2: `kill -9` node 341 | 10,000 of 10,000 GETs right, the 20 ASKs the same as before |
+| T3: `kill -9` node 341 while 250 ADDs were running, then start it again | 250 of 250 ADDs `OK`, all readable |
+| T4: `kill -9` the coordinator with 10,628 records | the 10,000 records of T1 readable, 1,000 new ADDs `OK` |
+| T4 under load: 200 ADDs were running | 127 got `OK` and all are readable, 73 were refused, see below |
+| 50 connections add the same id at once | 1 `OK`, 49 `ERROR VAR`, GET returns the text of the winner |
+| ASK 10 among 10,000 records | the described record is among the results for 20 of 20 questions, p50 13 ms |
+| Sample tale (`veri/ornek-sorular.txt`), 25 questions, 578 other records in the cluster | ASK finds the sentence for 21, ANSWER is right for 20 |
+
+- **92 ADDs per second is close to the speed of the embedder**, which handles one
+  text after another, about 110 per second on this computer. In T1, T2 and the T4
+  with 10,628 records the data of 192.168.1.34 was in RAM. The other tests used its
+  hard disk and reached 10 ADDs per second: every ADD waits there for the `fsync` of
+  the catalog.
+- **ADDs can be refused in the first seconds after a coordinator restart.** It
+  loads the node list from `uyeler.txt` as `OLU` and waits for a heartbeat from each
+  node, up to 2 s. Until two nodes are back, an ADD answers
+  `ERROR YETERSIZ_KOPYA`. Nothing is lost: the client did not get `OK` and can send
+  it again.
+- **With the real embedding model the answers get better.** On a small cluster with
+  only the tale, ASK finds the sentence for 21 of 25 questions instead of 20 with
+  `sahte-embedder`, but puts it first 18 times instead of 15. ANSWER is right for
+  19 instead of 12, with the same language model.
+- **This was a rehearsal of T6.** Four computers took part and three of them stored
+  records. The killed node was on the coordinator's computer.
+
+### Extra failure tests
+
+```bash
+bash scripts/ek-testler.sh      # about 30 s, 1,000 records, no Docker
+```
+
+| # | Test | What must happen | Result |
+|---|---|---|---|
+| E1 | 3 copies, 2 of 5 nodes killed | every GET right, same ASK results | **GECTI** |
+| E2 | one id from 50 connections at once | exactly one `OK` | **GECTI** |
+| E3 | embedder killed with `kill -9` under load | started again, no zombie, every `OK` readable | **GECTI**, 1 of 1,000 ADDs answered `ERROR MODEL` |
+| E4 | language model not reachable | `ERROR URETICI`; ASK and GET still work | **GECTI** |
+| E5 | fewer live nodes than copies | `ERROR YETERSIZ_KOPYA`, GET says `NOT_FOUND`; works when the node is back | **GECTI** |
+| E6 | 1 copy, 1 node killed | `ERROR ERISILEMEZ` only for the records of that node | **GECTI** |
+| E7 | wrong commands, largest id, 4,096 and 4,097 bytes | the replies of the protocol | **GECTI**, 14 commands |
+
+With `KOPYA=1` forced into the script, E1 and E5 print `KALDI`, so they can fail.
+
+### Checks of the code
+
+| Check | Result |
+|---|---|
+| `make check`: format, linter, comment rules, all unit tests with the race detector | passed, 0 findings |
+| `make smoke` and `make smoke STORE=disk` | passed |
+| CI on every pull request: the same, 60 s of fuzzing, benchmarks | see the Actions page |
+
+Machine for this section and sections 19 to 21: Intel Core i7-10750H (6 cores),
+16 GB RAM, WD10SPZX hard disk (5,400 rpm), ext4, Linux 7.3.9, Go 1.27.5, on AC
+power, `powersave` governor, no Docker except for the embedding model.
+
+## 19. One million vectors (T5 and M1)
+
+```bash
+go run ./cmd/millionloader -dir veri/milyon            # writes 1.6 GB, then checks T5
+go run ./cmd/m1bench -dir veri/milyon -cache warm -runs 5
+go run ./cmd/m1bench -dir veri/milyon -cache cold -runs 3
+```
+
+### T5
+
+`millionloader` writes both files in the format of `DiskDepo`, opens them with
+`AcDiskDepo` and searches twice. The second search counts, the cache is warm then.
+
+```
+generated 1000000 records in 19.46s
+opened 1000000 records via AcDiskDepo in 892ms
+T5 PASS: warm Ara(k=10) returned 10 results in 550.17 ms (limit 2000 ms)
+```
+
+**In the running system** we sent 1,000,000 ADDs through the coordinator to one
+disk node in a RAM folder (`KOPYA=1`, `yuk ekle -n 1000000 -es 16`): all `OK` in 42 s.
+Then 3 rounds of `yuk sor -n 10 -k 10` took 549 ms per ASK on average, 557 ms at most.
+So almost all of the time is the search itself; the coordinator, gRPC and the
+embedder add very little. The node needs 174 MB of its own memory for the index;
+the 1.5 GB of vectors are page cache that the kernel can take back.
+
+### M1: `read` and `mmap`
+
+Both ways compute the score of all 1,000,000 vectors and must return the same 10
+results. `read` copies the file through a buffer of 1,024 records. For the cold
+runs, `posix_fadvise(DONTNEED)` drops both files from the page cache before every
+run.
+
+| Cache | Method | Average (ms) | Lowest to highest | Minor faults | Major faults |
+|---|---|---|---|---|---|
+| warm, 5 runs | `mmap` | 537 | 534 to 540 | 35 | 0 |
+| warm, 5 runs | `read` | 786 | 785 to 788 | 0 | 0 |
+| cold, 3 runs | `mmap` | 26,250 | 25,347 to 27,850 | 1,185 | 0 |
+| cold, 3 runs | `read` | 28,564 | 28,420 to 28,819 | 3 | 0 |
+
+- **Warm: `mmap` is 1.5 times faster.** The vectors are in the page cache in both
+  cases. `read` copies all 1.5 GB into a buffer of the program, with about 980 calls,
+  and our `read` version then converts every value from bytes to `float32`. With
+  `mmap` the program computes directly on the pages of the cache.
+- **Cold: the disk decides.** Both wait for 1.5 GB from a hard disk that gives about
+  55 to 60 MB per second. The copy that `mmap` saves is 1% of that time.
+- **Almost no page faults when warm**, because the mapping stays: the pages were
+  mapped by the search before.
+- **1,185 faults instead of 377,000 when cold.** The file has 377,000 pages of
+  4 KiB, but the kernel reads and maps larger blocks, here about 1.3 MB per fault.
+- **0 major faults, although the search waits for the disk.** A fault is major only
+  if the page is not in the page cache at all. The kernel notices the sequential
+  access and reads ahead, 8 MB on this disk. When the search reaches a page, it is in
+  the cache already, but still being read; the search waits for it, and the fault
+  counts as minor. We checked this with the first 154 MB of the file: 1 major fault
+  with read-ahead, and 37,696 without it (`MADV_RANDOM`), one for every page.
+
+## 20. ASK with 1, 3 and 5 nodes (M4)
+
+```bash
+bash scripts/m4-olcum.sh        # 1, 3 and 5 nodes, 3 rounds of 100 ASKs each
+```
+
+`KOPYA=1`, so that every node searches only its share. One client sends one ASK
+after another, with the fake embedder. All nodes ran on the same computer, with
+`DiskDepo` in a RAM folder (`m4-olcum.sh disk`).
+
+Same number of records on every node:
+
+| Nodes | Records per node | Records in total | ASK 10 (ms, average of 3 rounds) | Lowest to highest | Compared with 1 node |
+|---|---|---|---|---|---|
+| 1 | 20,000 | 20,000 | 10.81 | 10.79 to 10.86 | 1.00 x |
+| 3 | 20,000 | 60,000 | 12.29 | 12.27 to 12.34 | 1.14 x |
+| 5 | 20,000 | 100,000 | 14.23 | 14.16 to 14.31 | 1.32 x |
+
+Same number of records in total:
+
+| Nodes | Records per node | Records in total | ASK 10 (ms, average of 3 rounds) | Lowest to highest | Compared with 1 node |
+|---|---|---|---|---|---|
+| 1 | 60,000 | 60,000 | 32.24 | 32.02 to 32.43 | 1.00 x |
+| 3 | 20,000 | 60,000 | 12.29 | 12.27 to 12.34 | 0.38 x |
+| 5 | 12,000 | 60,000 | 8.69 | 8.67 to 8.73 | 0.27 x |
+
+**Scatter-gather does what we expect.** The nodes search at the same time, so an
+ASK takes as long as the slowest node and not as long as all of them together:
+
+- Five times as many records on five nodes cost 32% more time. One node would need
+  about five times as long.
+- The same 60,000 records are searched 2.6 times faster by 3 nodes and 3.7 times
+  faster by 5.
+
+It is not the ideal 1.00, 3 and 5 times, for two reasons. The coordinator has work
+that grows with the nodes: it sends the question to each of them, waits for the
+slowest and merges their lists. And here the five nodes share one processor and
+its memory, while on five computers each would have its own.
+
+## 21. Fast disk I/O and zero copy (M5)
+
+```bash
+go build -o bin/ ./cmd/m5bench
+bin/m5bench write -file veri -records 200             # (a)
+bin/m5bench scan  -file veri/milyon/vektor.dat        # (b)
+bin/m5bench send  -file veri/milyon/vektor.dat        # (c)
+```
+
+All three comparisons of the assignment, 3 rounds each. The variants take turns in
+every round.
+
+### (a) `write`, `writev`, `fsync` and `fdatasync`
+
+Records of `metin.dat`: a header of 16 bytes and a text of 52 bytes, on the hard
+disk. "File grown before" means one `fallocate` for all records at the start.
+
+| Variant | Time per record (us) | Records per second | Kernel CPU per record (us) |
+|---|---|---|---|
+| 2 x `write`, no sync | 0.70 | 1,418,440 | 0.60 |
+| `writev`, no sync | 0.42 | 2,358,491 | 0.39 |
+| 2 x `write`, `fsync` | 50,260 | 20 | 61.00 |
+| `writev`, `fsync` | 50,909 | 20 | 68.36 |
+| `writev`, `fdatasync` | 55,378 | 18 | 76.68 |
+| `writev`, `fsync`, file grown before | 56,188 | 18 | 76.17 |
+| `writev`, `fdatasync`, file grown before | 25,524 | 39 | 84.95 |
+
+- **`writev` against two `write` calls: 0.42 and 0.70 us.** Every call has to enter
+  the kernel and lock the file. One call instead of two saves 40%. As soon as every
+  record is synced, this is invisible: 0.3 us of 50,000. `DiskDepo` builds the record
+  in one buffer and also needs only one `write`.
+- **`fdatasync` alone gains nothing.** It may leave out metadata that is not needed
+  to read the data, such as the time of the last change. But an append changes the
+  size of the file, and without the new size the data cannot be found. So the
+  journal of ext4 has to be written as well, exactly as with `fsync`.
+- **With `fallocate` before, `fdatasync` is twice as fast** (26 ms instead of 51 ms).
+  The size is already right, so usually only the data is written. `fsync` gains
+  nothing from it, because it still writes the changed time.
+- For `metin.dat` and `vektor.dat` we stay with `write` and `fsync`. A file grown
+  before ends in zeros after a crash, and recovery would have to tell them from
+  records. `katalog.log` is built that way ([section 15](#15-the-catalog-kataloglog-task-b)),
+  so `fdatasync` would be possible there.
+
+### (b) `madvise` for the search
+
+The search of M1 in the same 1.5 GB `vektor.dat`. For the cold runs the file is
+dropped from the page cache first, and a warm run follows each cold one.
+
+| Cache | Hint | Time (ms) | Kernel CPU (ms) | Minor faults | Major faults |
+|---|---|---|---|---|---|
+| cold | none | 25,482 | 200 | 1,146 | 0 |
+| cold | `MADV_SEQUENTIAL` | 25,690 | 197 | 1,145 | 0 |
+| cold | `MADV_WILLNEED` | 25,353 | 199 | 1,210 | 0 |
+| warm | none | 334 | 0 | 982 | 0 |
+| warm | `MADV_SEQUENTIAL` | 334 | 0 | 1,036 | 0 |
+| warm | `MADV_WILLNEED` | 336 | 0 | 1,206 | 0 |
+
+**No hint makes a difference, neither cold nor warm.**
+
+- **Cold:** the search needs 0.3 s of computing and waits 25 s for the disk.
+  `MADV_SEQUENTIAL` asks for more read-ahead and `MADV_WILLNEED` starts reading at
+  once, but the kernel sees the sequential access by itself, and its read-ahead of
+  8 MB already keeps this disk busy all the time. A hint cannot make the disk faster.
+- **Warm:** all pages are in memory, so there is nothing to read ahead.
+- A hint could help with a small read-ahead or with a disk that is faster than one
+  thread can compute. We did not have such a disk for the test.
+- The warm search takes 334 ms here and 537 ms in M1, because `DiskDepo.Ara` also
+  keeps the 1,000,000 scores and picks the best 10.
+
+### (c) `sendfile`
+
+`vektor.dat` (1.5 GB, in the page cache) goes to a receiver over a TCP connection on
+the same computer. CPU time is that of the sending thread (`getrusage`).
+
+| Variant | Time (ms) | MB per second | Kernel CPU (ms) | User CPU (ms) | System calls |
+|---|---|---|---|---|---|
+| `read` + `write`, 64 KiB | 314 | 4,913 | 258 | 6 | 47,121 |
+| `sendfile` | 182 | 8,464 | 31 | 0 | 3 |
+
+- **`read` and `write` copy every byte twice**: from the page cache into the buffer of
+  the program, and from there into the socket. With 64 KiB per call that is 47,121
+  calls.
+- **`sendfile` never brings the data into the program.** The kernel hands the pages of
+  the cache to the socket. It needs 3 calls: 1 GiB, the rest, and one that finds the
+  end of the file. Kernel CPU time falls from 258 ms to 31 ms, and the transfer is
+  1.7 times faster.
+- On our network of 100 Mbit/s both would take about two minutes, because the cable is
+  the limit there. The CPU time saved would stay: the node could use it for searches
+  while it copies its records to another node.
+
+## 22. Work split (İş bölümü)
+
+| Member | Part | Code | Tests and measurements | Pull requests |
+|---|---|---|---|---|
+| TASK-1, furkan0555 | Task A: writing and recovery | `dugum/disk.go`: file formats, `Kaydet`, recovery | T3 for one node (`t3-dugum.sh`), M2 (`m2-olcum.sh`) | #10, #13, #27, #28, #29 |
+| TASK-2, Yonat-05 | Task A: search | `dugum/disk.go`: `Ara` with `mmap`, growing the mapping, locking | T5 (`cmd/millionloader`), M1 (`cmd/m1bench`) | #22, #30, #31 |
+| TASK-3, Omar7Salama | Task B: distribution and query | `koordinator/yerlesim.go`: shard map, `Ekle`, `Getir`, `Sor` | T1 (`t1-denge.sh`) | #23, #24, #25, #26, #32, #33 |
+| TASK-4, phdgamer0 | Task B: catalog, tests, several machines | `koordinator/catalog.go`; CI, `tools/` | T2, T3, T4 (`cokme-testi.sh`), M3, M4, M5, `t6-ag.sh`, `ek-testler.sh` | #1, #11, #12, #39, #40 |
+
+Every merged pull request was approved by another member.
