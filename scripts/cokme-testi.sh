@@ -1,14 +1,19 @@
 #!/usr/bin/env bash
 # File: scripts/cokme-testi.sh
 # Author: TASK-4
-# Purpose: Runs the two crash scenarios of the assignment (odev/ODEV-METNI.md,
-#   section 7) on a private local cluster and prints GECTI (passed) or KALDI
-#   (failed) for each.
+# Purpose: Runs the three crash scenarios of the assignment
+#   (odev/ODEV-METNI.md, section 7) on a private local cluster and prints
+#   GECTI (passed) or KALDI (failed) for each.
 #     T2  load the records, kill -9 one node, then every GET must return the
 #         stored text and 20 fixed ASK queries must return the same results
 #         as before the kill.
 #     T3  kill -9 a random node while ADDs are still running, start it again,
 #         then every id whose ADD answered OK must be readable.
+#     T4  add half of the records, kill -9 the coordinator and start it
+#         again: every GET must return the stored text. Then add the other
+#         half, kill -9 the coordinator again while those ADDs are running,
+#         start it again, send the ADDs that got no OK once more, and GET
+#         every record.
 #   The cluster is started by this script without Docker: 1 coordinator and
 #   the nodes as plain processes with the fake embedder. It uses its own
 #   ports (7200, 7201, 7211...) and its own folder (veri/cokme-testi), so a
@@ -17,8 +22,8 @@
 #   talks to the coordinator through bash's /dev/tcp, so it needs no nc.
 #   The placement (basit or shard) and the copy count come from kume.conf;
 #   the environment overrides them, for example:
-#       YERLESIM=shard KOPYA=2 bash scripts/cokme-testi.sh 5 32 10000 60 disk
-#   Exit status: 0 both passed, 1 at least one KALDI, 2 the test could not run.
+#       YERLESIM=basit bash scripts/cokme-testi.sh 5 32 10000 60 disk
+#   Exit status: 0 all passed, 1 at least one KALDI, 2 the test could not run.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -160,6 +165,29 @@ stop_cluster() {
     done
 }
 
+# Starts the coordinator on the data folder it had before, if there is one.
+start_coordinator() {
+    VERI=$work_directory/koordinator EMBEDDER=sahte-embedder URETICI='' \
+        koordinator -conf kume.conf -istemci "$client_address:$client_port" -kume "$client_address:$cluster_port" \
+        >>"$work_directory/koordinator.log" 2>&1 &
+    echo $! >"$work_directory/koordinator.pid"
+    disown
+}
+
+# Kills the coordinator with kill -9, starts it again once the old process is
+# gone and its ports are free, and waits until every node has sent a
+# heartbeat to the new process.
+restart_coordinator() {
+    local coordinator_pid
+    coordinator_pid=$(cat "$work_directory/koordinator.pid")
+    kill -9 "$coordinator_pid"
+    while kill -0 "$coordinator_pid" 2>/dev/null; do
+        sleep 0.01
+    done
+    start_coordinator
+    wait_for_nodes CANLI "$node_count"
+}
+
 # Starts a fresh cluster with empty data and waits until every node joined.
 start_cluster() {
     local node_number
@@ -167,11 +195,7 @@ start_cluster() {
     rm -rf "$work_directory"
     mkdir -p "$work_directory"
     [[ -z $(cluster_stats) ]] || abort_test "port $client_port is already in use"
-    VERI=$work_directory/koordinator EMBEDDER=sahte-embedder URETICI='' \
-        koordinator -conf kume.conf -istemci "$client_address:$client_port" -kume "$client_address:$cluster_port" \
-        >"$work_directory/koordinator.log" 2>&1 &
-    echo $! >"$work_directory/koordinator.pid"
-    disown
+    start_coordinator
     for node_number in $(seq 1 "$node_count"); do
         start_node "$node_number"
     done
@@ -238,6 +262,27 @@ random_below() {
     echo $(((RANDOM * 32768 + RANDOM) % $1))
 }
 
+# Waits until a load running in the background has received a number of
+# replies, has ended, or has used up the time limit. Prints how many replies
+# there are at that moment. $1: process id of the load, $2: number of
+# replies, $3: replies file.
+wait_for_replies() {
+    local deadline=$((SECONDS + time_limit)) reply_count
+    while true; do
+        reply_count=$(wc -l <"$3")
+        if ((reply_count >= $2 || SECONDS >= deadline)) || ! kill -0 "$1" 2>/dev/null; then
+            break
+        fi
+        sleep 0.01
+    done
+    echo "$reply_count"
+}
+
+# Prints the first reply that is not OK, or nothing. $1: replies file.
+first_bad_reply() {
+    awk '$0 != "OK" { print; exit }' "$1"
+}
+
 run_t2() {
     local scenario_label="T2 (kill -9 one node, $record_count GET + $ask_query_count ASK)"
     local ok_count victim comparison wrong_count
@@ -279,19 +324,14 @@ run_t2() {
 
 run_t3() {
     local scenario_label="T3 (kill -9 under ADD load, then restart)"
-    local load_pid kill_after replies_so_far victim deadline ok_count comparison wrong_count
+    local load_pid kill_after killed_at victim ok_count comparison wrong_count
     start_cluster
     generate_records
     : >"$work_directory/add-replies.txt"
     send_file "$work_directory/add.txt" "$work_directory/add-replies.txt" &
     load_pid=$!
     kill_after=$((record_count / 5 + $(random_below $((record_count * 3 / 5 + 1)))))
-    deadline=$((SECONDS + time_limit))
-    while kill -0 "$load_pid" 2>/dev/null && ((SECONDS < deadline)); do
-        replies_so_far=$(wc -l <"$work_directory/add-replies.txt")
-        ((replies_so_far >= kill_after)) && break
-        sleep 0.05
-    done
+    killed_at=$(wait_for_replies "$load_pid" "$kill_after" "$work_directory/add-replies.txt")
     victim=$(($(random_below "$node_count") + 1))
     kill_node "$victim"
     wait_for_nodes OLU 1 || true
@@ -314,10 +354,80 @@ run_t3() {
     comparison=$(compare_replies "$work_directory/ok-expected.txt" "$work_directory/ok-get-replies.txt" "$work_directory/ok-ids.txt")
     wrong_count=${comparison%% *}
     if [[ $wrong_count -ne 0 ]]; then
-        report "$scenario_label" KALDI "$wrong_count of the $ok_count ids that got OK are not readable after dugum-$victim was killed at ADD $kill_after:${comparison#"$wrong_count"}"
+        report "$scenario_label" KALDI "$wrong_count of the $ok_count ids that got OK are not readable after dugum-$victim was killed at ADD $killed_at:${comparison#"$wrong_count"}"
         return
     fi
-    report "$scenario_label" GECTI "$ok_count of $record_count ADDs got OK, dugum-$victim killed at ADD $kill_after"
+    report "$scenario_label" GECTI "$ok_count of $record_count ADDs got OK, dugum-$victim killed at ADD $killed_at"
+}
+
+run_t4() {
+    local scenario_label="T4 (kill -9 the coordinator, then restart)"
+    local first_half=$((record_count / 2)) second_half load_pid kill_after killed_at
+    local bad_reply comparison wrong_count
+    second_half=$((record_count - first_half))
+    start_cluster
+    generate_records
+    head -n "$first_half" "$work_directory/add.txt" >"$work_directory/add-first.txt"
+    tail -n "$second_half" "$work_directory/add.txt" >"$work_directory/add-second.txt"
+    send_file "$work_directory/add-first.txt" "$work_directory/add-replies.txt" || {
+        report "$scenario_label" KALDI "loading did not finish within $time_limit s"
+        return
+    }
+    bad_reply=$(first_bad_reply "$work_directory/add-replies.txt")
+    if [[ -n $bad_reply ]]; then
+        report "$scenario_label" KALDI "an ADD before the kill answered '$bad_reply'"
+        return
+    fi
+    restart_coordinator || {
+        report "$scenario_label" KALDI "the restarted coordinator did not see every node as CANLI within $time_limit s"
+        return
+    }
+    head -n "$first_half" "$work_directory/get.txt" >"$work_directory/get-first.txt"
+    head -n "$first_half" "$work_directory/expected.txt" >"$work_directory/expected-first.txt"
+    head -n "$first_half" "$work_directory/ids.txt" >"$work_directory/ids-first.txt"
+    send_file "$work_directory/get-first.txt" "$work_directory/get-replies.txt" || true
+    comparison=$(compare_replies "$work_directory/expected-first.txt" "$work_directory/get-replies.txt" "$work_directory/ids-first.txt")
+    wrong_count=${comparison%% *}
+    if [[ $wrong_count -ne 0 ]]; then
+        report "$scenario_label" KALDI "$wrong_count of $first_half ids not readable after the restart:${comparison#"$wrong_count"}"
+        return
+    fi
+
+    : >"$work_directory/add-replies.txt"
+    send_file "$work_directory/add-second.txt" "$work_directory/add-replies.txt" &
+    load_pid=$!
+    kill_after=$((second_half / 5 + $(random_below $((second_half * 3 / 5 + 1)))))
+    killed_at=$(wait_for_replies "$load_pid" "$kill_after" "$work_directory/add-replies.txt")
+    restart_coordinator || {
+        report "$scenario_label" KALDI "after the kill under load not every node came back as CANLI within $time_limit s"
+        return
+    }
+    wait "$load_pid" || true
+    bad_reply=$(first_bad_reply "$work_directory/add-replies.txt")
+    if [[ -n $bad_reply ]]; then
+        report "$scenario_label" KALDI "an ADD after the first restart answered '$bad_reply'"
+        return
+    fi
+    tail -n +"$(($(wc -l <"$work_directory/add-replies.txt") + 1))" "$work_directory/add-second.txt" >"$work_directory/add-rest.txt"
+    send_file "$work_directory/add-rest.txt" "$work_directory/rest-replies.txt" || {
+        report "$scenario_label" KALDI "the ADDs after the second restart did not finish within $time_limit s"
+        return
+    }
+    # The ADD that was running at the kill may be in the catalog already.
+    sed -i '1s/^ERROR VAR$/OK/' "$work_directory/rest-replies.txt"
+    bad_reply=$(first_bad_reply "$work_directory/rest-replies.txt")
+    if [[ -n $bad_reply ]]; then
+        report "$scenario_label" KALDI "an ADD after the second restart answered '$bad_reply'"
+        return
+    fi
+    send_file "$work_directory/get.txt" "$work_directory/get-replies.txt" || true
+    comparison=$(compare_replies "$work_directory/expected.txt" "$work_directory/get-replies.txt" "$work_directory/ids.txt")
+    wrong_count=${comparison%% *}
+    if [[ $wrong_count -ne 0 ]]; then
+        report "$scenario_label" KALDI "$wrong_count of $record_count ids not readable after the kill under load:${comparison#"$wrong_count"}"
+        return
+    fi
+    report "$scenario_label" GECTI "killed after $first_half ADDs and again at ADD $((first_half + killed_at)) under load, all $record_count ids readable"
 }
 
 go build -o bin/ ./cmd/... || abort_test "go build failed"
@@ -326,4 +436,5 @@ trap stop_cluster EXIT
 
 run_t2
 run_t3
+run_t4
 [[ $failed_scenarios -eq 0 ]]
