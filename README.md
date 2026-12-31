@@ -48,7 +48,7 @@ git tag v1.0 && git push origin v1.0      # teslim
 | Tek komutla çalıştırma | `docker-compose.yml`, `Dockerfile`, `.env` | hazır |
 | Ölçüm ve test araçları (`yuk`, `onbellek`, `strace-dugum.sh`) | `cmd/yuk`, `cmd/onbellek`, `scripts/strace-dugum.sh` | hazır |
 | **Görev A:** sistem çağrılarıyla diske yazma | `dugum/disk.go` | yazıldı, bkz. [bölüm 12](#12-durable-storage-on-a-node-task-a) |
-| **Görev B:** shard koordinasyonu, katalog | `koordinator/yerlesim.go`, `koordinator/catalog.go` | yazıldı |
+| **Görev B:** shard koordinasyonu, katalog | `koordinator/yerlesim.go`, `koordinator/catalog.go` | yazıldı, bkz. [bölüm 14](#14-distribution-and-query-task-b) |
 | Çökme testi scripti | `scripts/cokme-testi.sh` | yazıldı, bkz. [bölüm 9](#9-crash-test-scriptscokme-testish) |
 | `fsync` ölçümü (M2) | `scripts/m2-olcum.sh` | yazıldı, bkz. [bölüm 10](#10-cost-of-fsync-m2) |
 | Düğüm çökme testi (T3) | `scripts/t3-dugum.sh` | yazıldı, bkz. [bölüm 11](#11-crash-recovery-of-one-node-t3) |
@@ -635,4 +635,112 @@ The largest difference is 0.8%, and the limit is 20%.
 - The place of a record depends only on its id and the node list. While all
   nodes are alive and no save fails, the same ids give the same counts on every
   run, with memory or disk nodes.
+
+## 14. Distribution and query (Task B)
+
+`ShardYerlesim` (`koordinator/yerlesim.go`) decides which nodes store a record,
+and answers GET and ASK from those nodes. R is the number of copies (`KOPYA`).
+
+### Shard map
+
+```
+shard = top byte of FNV-1a(id)                    0 to 255
+nodes = positions shard, shard + 1, ... (R nodes)  in the node list sorted by id
+```
+
+With 5 nodes and R = 2, shard 3 is on nodes 4 and 5, and shard 4 is on nodes 5
+and 1.
+
+- **256 shards:** the nodes differ by at most one shard for each copy, which is
+  small next to the 102 shards of a node. More shards do not make the load more
+  even.
+- **The id is hashed**, because ids can follow a pattern. With `id % 256` and
+  only even ids, some nodes would stay empty. We counted 1,100 id patterns with 3
+  to 8 nodes and R = 1 to 4: every node stayed between 0.90 and 1.10 times the
+  average.
+- **The top byte is used, not the low byte.** With ids going up by 257, the low
+  byte gave one node 3.2 times the average.
+- **The map is calculated, not stored.** It needs only the id and the node list,
+  and the node list is on disk (`uyeler.txt`). After `kill -9` the coordinator
+  calculates the same map again.
+- **Dead nodes stay in the map**, so it does not change when a node dies or
+  comes back. ADD uses a backup node instead.
+- **A node that joins later gets only new records.** The catalog stores the
+  nodes of every record, so old records are still found.
+
+### ADD (`Ekle`)
+
+1. reserve the id in the catalog; a known id gives `ERROR VAR`, and of two ADDs
+   for one id at the same time only one goes on
+2. send `Kaydet` to R live nodes in parallel, at most 3 s each
+3. for every node that failed, try another live node
+4. when R nodes confirmed: append the record and its nodes to `katalog.log`,
+   `fsync`, answer `OK`
+
+- If R confirmations cannot be reached, the reservation is cancelled and the
+  answer is `ERROR YETERSIZ_KOPYA`.
+- The backup nodes start at a different place in the live list for each shard,
+  so the share of a dead node is spread over all the others. Always taking the
+  next neighbor would give that one node up to 1.8 times the average.
+
+### GET (`Getir`)
+
+- The catalog says which nodes hold the record. An id that is not in it gives
+  `NOT_FOUND`, and no node is asked.
+- The copies are tried one after another, at most 1 s each: nodes marked `CANLI`
+  first, then nodes marked `OLU`. After a coordinator restart every node is `OLU`
+  until its next heartbeat, although it is alive.
+- If no copy answers, the result is `ERROR ERISILEMEZ`.
+
+### ASK (`Sor`)
+
+- All `CANLI` nodes are asked in parallel, at most 2 s each. A slow or dead node
+  only lowers the first number in `RESULTS 10 4/5` (4 answered, 5 were asked).
+- The results are merged: each id counts once, and ids that are not in the
+  catalog are dropped. A failed ADD can leave such a record on a node.
+- Each node is asked for `2k` results (at most 100), so dropped ids do not push
+  real records out of the best `k`.
+- With R = 2 the answer stays the same after one node dies, because every record
+  has a second copy on another node.
+
+### System calls
+
+Recorded with `strace -f -yy -tt` on the coordinator with 5 disk nodes and R = 2.
+Calls that belong to other work are left out, and long buffers are shortened.
+
+`ADD 7 once upon a time`:
+
+```
+57.540777 write(18<TCP:[...->127.0.0.1:7611]>, "\0\6\34\0\1\0\0\0\1"..., 1573)     Kaydet to node 1
+57.540986 write(19<TCP:[...->127.0.0.1:7612]>, "\0\0T\1\4\0\0\0\1"..., 1666)       Kaydet to node 2
+57.567111 read(18<TCP:[...->127.0.0.1:7611]>, "\0\0\16\1\4\0\0\0\1"..., 32768)     node 1 confirmed
+57.576053 read(19<TCP:[...->127.0.0.1:7612]>, "\0\0\16\1\4\0\0\0\1"..., 32768)     node 2 confirmed
+57.576930 pwrite64(7<katalog.log>, "\331ef0\1\2\0\0\7\0\0\0\0\0\0\0"..., 32, 64)   catalog record
+57.577095 fsync(7<katalog.log>)                                                    returned at 57.586201
+57.586230 write(17<TCP:[127.0.0.1:7600->...]>, "OK\nBYE\n", 7)                     answer to the client
+```
+
+- The two requests leave 0.2 ms apart, before any node has answered.
+- `OK` is sent only after both nodes confirmed and the catalog is synced.
+- `GET 7` wrote one request to node 1 and read its reply. `GET 8`, an unknown id,
+  sent nothing to any node.
+- `ASK 3` sent one request to each of the 5 nodes.
+
+### Tests
+
+| Test | Command | Result |
+|---|---|---|
+| T1, memory nodes | `bash scripts/t1-denge.sh` | GECTI, see [section 13](#13-load-balance-t1) |
+| T2 and T3, memory nodes | `YERLESIM=shard KOPYA=2 bash scripts/cokme-testi.sh 5 32 10000 600 memory` | both GECTI, 182 s |
+| T2 and T3, disk nodes | `YERLESIM=shard KOPYA=2 bash scripts/cokme-testi.sh 5 32 10000 600 disk` | both GECTI, 722 s |
+
+### Limits
+
+- Lost copies are not made again: when a node is gone for good, its records have
+  one copy less.
+- For 2 to 3 s after a coordinator restart every node is still `OLU`, so ADD
+  answers `ERROR YETERSIZ_KOPYA` and ASK answers `RESULTS 0 0/0`. GET works.
+- A failed ADD can leave a copy on a node. It never appears in an answer,
+  because its id is not in the catalog.
+- R can be 1 to 4, because a catalog record has room for 4 node ids.
 
