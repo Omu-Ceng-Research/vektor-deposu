@@ -51,15 +51,15 @@ used in `Author:` lines, pull request titles and branch names.
 Shared work (all members): README sections for your own part, the lab demo
 (T6), code review, and bonuses for whoever finishes early.
 
-Planned file ownership:
+File ownership:
 
 | File | Owner |
 |---|---|
 | `dugum/disk.go` | TASK-1 (writing, recovery, `Getir`) and TASK-2 (`Ara`, mmap) |
 | `cmd/<million-record loader>/` | TASK-2 |
-| `koordinator/shard_placement.go` (new; `ShardYerlesim` moves here) | TASK-3 |
-| `koordinator/catalog.go` (new) | TASK-4 |
-| `scripts/cokme-testi.sh` | TASK-4 |
+| `koordinator/yerlesim.go` (`ShardYerlesim`), `scripts/t1-denge.sh` | TASK-3 |
+| `koordinator/catalog.go` | TASK-4 |
+| `scripts/cokme-testi.sh`, `scripts/m3-olcum.sh` | TASK-4 |
 | `tools/`, `.github/`, `Makefile`, `.golangci.yml`, this file | TASK-4 |
 
 ## 2. Which files the rules cover
@@ -82,10 +82,9 @@ request where you start working on one:
 2. replace its Turkish comments with English ones and add the header (section 5),
 3. make it pass `make check`.
 
-`koordinator/yerlesim.go` stays a template file, because it also defines the
-`Yerlesim` interface and the error values. TASK-3 moves the `ShardYerlesim`
-stub (type and `YeniShardYerlesim`) out of it into
-`koordinator/shard_placement.go` and implements it there.
+`koordinator/yerlesim.go` was taken over this way by TASK-3. It also defines the
+template's `Yerlesim` interface and error values: their names stay as they are,
+only their comments were rewritten.
 
 ## 3. Language and characters
 
@@ -306,7 +305,7 @@ docs, and no comments in bodies.
 | Fuzz test | every parser and every recovery routine: `metin.dat` / `vektor.dat` recovery, catalog loading, protocol parsing | `make fuzz` |
 | Benchmark | hot paths: `Ara`, `Kaydet`, catalog append, `Sor` merging | `make bench` |
 | Smoke test | the whole cluster still starts and answers | `make smoke` |
-| Crash tests | T2 and T3 of the assignment | `bash scripts/cokme-testi.sh` |
+| Crash tests | T2, T3 and T4 of the assignment | `bash scripts/cokme-testi.sh` |
 
 Notes:
 
@@ -330,8 +329,8 @@ Notes:
   interpretation.
 - **Smoke test** (`tools/smoke-test.sh`): starts 1 coordinator and 3 nodes
   without Docker, loads the sample tale, checks `GET`, `ASK`, `STATS`, then
-  kills a node with `kill -9` and waits for it to be marked `OLU`. Run it with
-  `STORE=disk` once `DiskDepo` works. It needs OpenBSD netcat (`nc -N`); on
+  kills a node with `kill -9` and waits for it to be marked `OLU`. `STORE=disk`
+  runs it with `DiskDepo`. It needs OpenBSD netcat (`nc -N`); on
   Arch: `openbsd-netcat`, on Debian/Ubuntu: `netcat-openbsd`. `SMOKE_CLEAN=1`
   deletes local cluster data first.
 - Tests use `sahte-embedder` (deterministic), like the grading tests.

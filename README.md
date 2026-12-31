@@ -48,11 +48,13 @@ git tag v1.0 && git push origin v1.0      # teslim
 | Tek komutla çalıştırma | `docker-compose.yml`, `Dockerfile`, `.env` | hazır |
 | Ölçüm ve test araçları (`yuk`, `onbellek`, `strace-dugum.sh`) | `cmd/yuk`, `cmd/onbellek`, `scripts/strace-dugum.sh` | hazır |
 | **Görev A:** sistem çağrılarıyla diske yazma | `dugum/disk.go` | yazıldı, bkz. [bölüm 12](#12-durable-storage-on-a-node-task-a) |
-| **Görev B:** shard koordinasyonu, katalog | `koordinator/yerlesim.go`, `koordinator/catalog.go` | yazıldı, bkz. [bölüm 14](#14-distribution-and-query-task-b) |
-| Çökme testi scripti | `scripts/cokme-testi.sh` | yazıldı, bkz. [bölüm 9](#9-crash-test-scriptscokme-testish) |
+| **Görev B:** shard koordinasyonu, katalog | `koordinator/yerlesim.go`, `koordinator/catalog.go` | yazıldı, bkz. [bölüm 14](#14-distribution-and-query-task-b) ve [bölüm 15](#15-the-catalog-kataloglog-task-b) |
+| Çökme testi scripti (T2, T3, T4) | `scripts/cokme-testi.sh` | yazıldı, bkz. [bölüm 9](#9-crash-test-scriptscokme-testish) |
 | `fsync` ölçümü (M2) | `scripts/m2-olcum.sh` | yazıldı, bkz. [bölüm 10](#10-cost-of-fsync-m2) |
 | Düğüm çökme testi (T3) | `scripts/t3-dugum.sh` | yazıldı, bkz. [bölüm 11](#11-crash-recovery-of-one-node-t3) |
 | Yük dengesi testi (T1) | `scripts/t1-denge.sh` | yazıldı, bkz. [bölüm 13](#13-load-balance-t1) |
+| Sistem çağrısı ölçümü (M3) | `scripts/m3-olcum.sh` | yazıldı, bkz. [bölüm 16](#16-system-calls-of-one-node-m3) |
+| Çok makineli kurulum | `scripts/kume-makinesi.sh`, `scripts/dil-modeli.sh` | bkz. [bölüm 7](#7-grupta-çok-makineli-çalıştırma) ve [bölüm 17](#17-running-on-four-machines) |
 | Geçici yerine-koyucular | `dugum/bellek.go`, `koordinator/basit_yerlesim.go` | hazır, sonra kullanılmayacak |
 
 ## 1. Gereksinimler
@@ -293,7 +295,7 @@ Değişikliğin gerekçesi README'nize yazılmalıdır.
 
 ## 9. Crash test (`scripts/cokme-testi.sh`)
 
-The crash test runs scenarios T2 and T3 of the assignment
+The crash test runs scenarios T2, T3 and T4 of the assignment
 ([section 7](odev/ODEV-METNI.md)) and prints `GECTI` (passed) or `KALDI`
 (failed) for each. It starts its own cluster without Docker: one coordinator
 and the nodes as plain processes, with the fake embedder. It needs Go and
@@ -302,7 +304,7 @@ bash, and nothing else.
 ```bash
 bash scripts/cokme-testi.sh                        # 5 nodes, 10000 records, in memory
 bash scripts/cokme-testi.sh 5 32 2000 120 disk     # DiskDepo, fewer records, longer time limit
-YERLESIM=shard KOPYA=2 bash scripts/cokme-testi.sh # with ShardYerlesim and 2 copies
+YERLESIM=basit bash scripts/cokme-testi.sh         # the template's one-copy placement: all KALDI
 bash scripts/cokme-testi.sh --help
 ```
 
@@ -319,8 +321,8 @@ All five are optional and are given in this order.
 | `location` | `memory` | Where the nodes keep the records: `memory` (`BellekDepo`) or `disk` (`DiskDepo`) |
 
 The placement and the copy count are not arguments. They come from
-`kume.conf`, and an environment variable of the same name overrides the file
-(`YERLESIM=shard`, `KOPYA=2`).
+`kume.conf` (`YERLESIM=shard`, `KOPYA=2`), and an environment variable of the
+same name overrides the file.
 
 ### What each scenario does
 
@@ -342,6 +344,19 @@ The placement and the copy count are not arguments. They come from
 4. GET every record whose ADD answered `OK`. Each reply must be the stored
    text.
 
+**T4: the coordinator dies.**
+
+1. Start a fresh cluster and add the first half of the records (5,000 of the
+   default 10,000). Every ADD must answer `OK`.
+2. `kill -9` the coordinator, start it again and wait until all nodes are
+   `CANLI`. GET every record added so far. Each reply must be the stored text.
+3. Add the second half. At a random point between 20% and 80% of it, `kill -9`
+   the coordinator again and restart it.
+4. Send the ADDs that got no `OK` again. All must answer `OK`. Only the first
+   one may answer `ERROR VAR`: it was running at the kill, and its record can
+   have reached the catalog before the `OK` was sent.
+5. GET every record of both halves.
+
 ### Output
 
 One line per scenario. A `KALDI` line says why, with up to 10 of the ids that
@@ -350,11 +365,12 @@ could not be read:
 ```
 T2 (kill -9 one node, 10000 GET + 20 ASK): GECTI
 T3 (kill -9 under ADD load, then restart): KALDI  (3 of the 9055 ids that got OK are not readable after dugum-3 was killed at ADD 5269: 4411 4412 4415)
+T4 (kill -9 the coordinator, then restart): GECTI  (killed after 5000 ADDs and again at ADD 7712 under load, all 10000 ids readable)
 ```
 
 | Exit status | Meaning |
 |---|---|
-| 0 | Both scenarios passed |
+| 0 | All scenarios passed |
 | 1 | At least one scenario printed `KALDI` |
 | 2 | The test could not run: bad arguments, the build failed, the cluster did not start, or port 7200 is in use |
 
@@ -375,10 +391,25 @@ T3 (kill -9 under ADD load, then restart): KALDI  (3 of the 9055 ids that got OK
   connection, so sending a whole file at once would deliver each `OK` long
   after its ADD was done, and T3 could not tell which ADDs were confirmed
   before the kill.
-- **With the template's `BasitYerlesim` both scenarios print `KALDI`**, which
-  is correct: it keeps one copy of each record, so the records on the killed
-  node are gone. T2 and T3 are expected to pass with `YERLESIM=shard` and
-  `KOPYA=2`.
+- **With the template's `BasitYerlesim` all three print `KALDI`**, which is
+  correct: it keeps one copy of each record, so the records on the killed node
+  are gone, and its catalog is only in memory, so a restarted coordinator knows
+  no record. This also shows that the test can fail.
+
+### Results
+
+`YERLESIM=shard`, `KOPYA=2`, 5 nodes. Machine: Intel Core i7-10750H, WD10SPZX
+hard disk, ext4, Linux 7.3.9, Go 1.27.5.
+
+| Command | T2 | T3 | T4 |
+|---|---|---|---|
+| `bash scripts/cokme-testi.sh 5 32 5000 60 memory` | GECTI | GECTI, node killed at ADD 3,730 | GECTI, coordinator killed at ADD 2,500 and 3,663 |
+| `bash scripts/cokme-testi.sh 5 32 200 60 disk` | GECTI | GECTI, node killed at ADD 135 | GECTI, coordinator killed at ADD 100 and 140 |
+| `YERLESIM=basit bash scripts/cokme-testi.sh 5 32 1000 30 memory` | KALDI | KALDI | KALDI |
+
+The first and the last run were on `tmpfs`, the second one on the hard disk, which
+manages about 7 ADDs per second. T2 and T3 with 10,000 records are in
+[section 14](#14-distribution-and-query-task-b).
 
 ## 10. Cost of fsync (M2)
 
@@ -744,3 +775,311 @@ Calls that belong to other work are left out, and long buffers are shortened.
   because its id is not in the catalog.
 - R can be 1 to 4, because a catalog record has room for 4 node ids.
 
+## 15. The catalog (`katalog.log`, Task B)
+
+`koordinator/catalog.go` keeps the list of every record that got `OK` and the
+nodes that hold it. It is what makes `OK` survive a `kill -9` of the
+coordinator. An id that is not in it appears in no answer.
+
+### File format (little-endian)
+
+A 64-byte header, written once, then one 32-byte record per successful ADD:
+
+| Header bytes | Field |
+|---|---|
+| 0-7 | magic, the text `CATA.LOG` |
+| 8-11, 12-15 | format version (1), record size (32) |
+| 16-23 | random salt from `getrandom` |
+| 24-31 | creation time |
+| 32-59 | reserved, zero |
+| 60-63 | CRC32C of bytes 0-59 |
+
+| Record bytes | Field |
+|---|---|
+| 0-3 | chained CRC32C |
+| 4 | type: 1 = ADD, 0 = empty slot |
+| 5 | number of copies, 1 to 4 |
+| 6-7 | flags, zero |
+| 8-15 | record id |
+| 16-31 | up to four node ids |
+
+- **Every record has the same size**, so record `i` is at byte `64 + 32 * i`.
+  The file can be read through `mmap` as an array, without parsing or copying.
+  The price is a limit of 4 copies.
+- **The CRC is chained.** The CRC of a record continues from the CRC of the
+  record before it, and the first one from the header. A record is valid only
+  if everything before it is valid too, so the scan needs no end marker: the
+  first record that does not fit is the end.
+- **The salt feeds the chain.** Old records of another catalog that happen to be
+  on the same disk blocks can never look valid.
+- **The nodes that confirmed are stored**, not the ones the shard map suggests.
+  They differ when a backup node was used, and GET must find the real copies.
+
+### ADD: `reserve`, then `commit` or `abort`
+
+1. `reserve(id)` returns `ErrVar` if the id is stored or another ADD for it is
+   running. Otherwise the id goes into a set in memory. Both checks and the
+   insert happen under one lock, so of two ADDs for one id only one goes on.
+2. The record is sent to R nodes ([section 14](#14-distribution-and-query-task-b)).
+3. `commit(id, nodes)` writes the record with one `pwrite` and calls `fsync`.
+   Only then is the id visible to GET, and the client gets `OK`. If the copies
+   could not be made, `abort(id)` frees the id instead.
+
+- Nothing is written to the file for a reservation. If the coordinator dies
+  between 1 and 3, the id is simply free again after the restart, and the client
+  can repeat its ADD: the nodes accept a record they already have.
+- If `fsync` fails, the catalog refuses every later ADD until the coordinator is
+  restarted. After a failed `fsync` the kernel may drop the data, and calling
+  it again can report success without writing anything.
+
+### Restart
+
+1. Open the folder and the file with `openat2`, without following symbolic
+   links (`openat` with `O_NOFOLLOW` before Linux 5.6).
+2. Check the header. A damaged header stops the coordinator and leaves the file
+   as it is, because guessing could delete valid records. A file of zeros is a
+   new file: the crash came before the header was written.
+3. Map the file with `mmap` and follow the CRC chain from the first record. The
+   last valid record is the end of the catalog.
+4. Overwrite everything after it with zeros and `fsync`. That is a record that
+   was only half written, so its ADD never got `OK`.
+5. Build the `id -> record` index in memory.
+
+The shard map needs no file of its own: it is calculated from the node list
+(`uyeler.txt`), see [section 14](#14-distribution-and-query-task-b).
+
+### Growing the file
+
+The mapping is 1 GiB from the start, which is address space and not memory. The
+file grows below it in steps of 1 MiB with `fallocate`, once per 32,768 records.
+So the mapping never moves, and a full disk is noticed when the file grows, not
+in the middle of a record. The limit is 33,554,430 records; the next ADD gets an
+error.
+
+### System calls
+
+Recorded with `strace -f -yy` on the coordinator, paths shortened. First start,
+then `ADD 7 once upon a time` on nodes 1 and 2:
+
+```
+openat2(AT_FDCWD, "koordinator", {flags=O_RDONLY|O_CLOEXEC|O_DIRECTORY, resolve=RESOLVE_NO_MAGICLINKS}, 24) = 4
+openat2(4<koordinator>, "katalog.log", {flags=O_RDWR|O_CREAT|O_CLOEXEC, mode=0644, resolve=...}, 24) = 7
+fstat(7<katalog.log>, {st_mode=S_IFREG|0644, st_size=0, ...}) = 0
+pwrite64(7<katalog.log>, "CATA.LOG\1\0\0\0 \0\0\0\341\22F\223\37%\317Y"..., 64, 0) = 64
+fsync(7<katalog.log>) = 0
+fallocate(7<katalog.log>, 0, 0, 1048576) = 0
+fsync(4<koordinator>) = 0
+mmap(NULL, 1073741824, PROT_READ, MAP_SHARED, 7<katalog.log>, 0) = 0x7fc328000000
+
+pwrite64(7<katalog.log>, "\24\206\23\250\1\2\0\0\7\0\0\0\0\0\0\0\1\0\0\0\2\0\0\0"..., 32, 64) = 32
+fsync(7<katalog.log>) = 0
+```
+
+The folder is synced too, so that a new file is still there after a power loss.
+For the restart after two ADDs, 3 bytes were written behind the last record, as
+if a third one had been cut off:
+
+```
+pread64(7<katalog.log>, "CATA.LOG\1\0\0\0 \0\0\0\341\22F\223\37%\317Y"..., 64, 0) = 64
+mmap(NULL, 1073741824, PROT_READ, MAP_SHARED, 7<katalog.log>, 0) = 0x7f7318000000
+pwrite64(7<katalog.log>, "\0\0\0", 3, 128) = 3
+fsync(7<katalog.log>) = 0
+```
+
+`GET 7` still returned the text, and `STATS` said `TOPLAM 2`.
+
+### Tests and speed
+
+- T4 ([section 9](#9-crash-test-scriptscokme-testish)): the coordinator is killed
+  twice, once of them under load.
+- `koordinator/catalog_test.go`: the file is cut, and damaged, at every single
+  byte offset, 64 goroutines race for one id, and readers run next to writers
+  under the race detector. A fuzz target feeds random files to the scan.
+
+| Operation (`make bench-report`, Intel Core i7-10750H) | Time |
+|---|---|
+| append one record, without the disk (`tmpfs`) | 0.64 us |
+| check the CRC chain of 100,000 records | 1.0 ms |
+| load a catalog of 100,000 records, with the index | 2.0 ms |
+| look up one id | 53 ns |
+
+On a real disk the `fsync` decides the time of an append.
+
+### Limits
+
+- Records are never removed: the protocol has no command to delete one.
+- Damage in the middle of the file ends the scan there, so the records after it
+  are lost as well. They could not be trusted without the chain.
+- Every ADD waits for its own `fsync`, one after another.
+
+## 16. System calls of one node (M3)
+
+```bash
+bash scripts/m3-olcum.sh      # 3 rounds; needs Go, bash and strace, no Docker
+```
+
+### Method
+
+- 1 coordinator with `YERLESIM=shard` and `KOPYA=1`, and 1 disk node. With one
+  node, every request reaches the measured one.
+- The node runs under `strace -c -f`. `yuk ekle -n 1000 -es 1` sends 1,000
+  `Kaydet`, then `yuk sor -n 100 -k 10` sends 100 `Ara`. A round counts only if
+  all 1,000 ADDs answer `OK` and the node answers all 100 ASKs.
+- 3 rounds on empty folders, then one node that gets no request for 10 s. The
+  table lists the calls that the requests raised by at least 100.
+
+### Result
+
+| System call | Calls (average of 3) | Lowest to highest | Idle node, 10 s | Kernel CPU time |
+|---|---|---|---|---|
+| `nanosleep` | 73952 | 73709 to 74139 | 222 | 5.9% |
+| `futex` | 21250 | 21109 to 21333 | 227 | 78.8% |
+| `epoll_pwait` | 9441 | 9425 to 9452 | 82 | 8.1% |
+| `read` | 7164 | 7128 to 7188 | 50 | 0.5% |
+| `write` | 5693 | 5660 to 5714 | 25 | 1.6% |
+| `pread64` | 4160 | 4158 to 4161 | 16 | 0.0% |
+| `fsync` | 2003 | 2003 to 2003 | 3 | 4.4% |
+| `rt_sigreturn` | 1080 | 1075 to 1085 | 13 | 0.1% |
+| `getpid` | 1079 | 1074 to 1084 | 12 | 0.2% |
+| `tgkill` | 1079 | 1074 to 1084 | 12 | 0.3% |
+| `sched_yield` | 856 | 768 to 914 | 12 | 0.1% |
+| `sched_getaffinity` | 153 | 151 to 154 | 9 | 0.0% |
+
+Machine: Intel Core i7-10750H, WD10SPZX hard disk (5,400 rpm), ext4, Linux 7.3.9,
+Go 1.27.5, strace 7.3, no Docker. A round took about 150 s, because every
+`Kaydet` waits for the hard disk twice.
+
+### Which call, how often, and why
+
+To see where the calls go, one more round was traced with `strace -f -yy`.
+
+- **`fsync`: 2 for each `Kaydet`**, one for `metin.dat` and one for
+  `vektor.dat` ([section 12](#12-durable-storage-on-a-node-task-a)), so 2,000.
+  The other 3 are at the start: both files and their folder.
+- **`pread64`: 40 for each `Ara`.** `ShardYerlesim` asks a node for `2k` = 20
+  results, and reading a text takes two calls: the header, then the text. That is
+  100 x 20 x 2 = 4,000. The other 160 and `sched_getaffinity` are the Go runtime,
+  which checks about once a second whether the CPU limit of the process changed.
+- **No call reads the vectors.** `Ara` goes through `vektor.dat` with `mmap`, and
+  a page that is not mapped yet causes a page fault, not a system call. With
+  `read`, every `Ara` would have to copy the whole file.
+- **`write`: 2 for each `Kaydet` go to the files**, so 2,000: the text record and
+  the vector record, each written with one call. The others, 3 to 4 for each of
+  the 1,100 requests, go to the connection of the coordinator: the reply, the
+  answer to a gRPC ping, and a window update with a ping of its own. gRPC uses
+  these pings to measure the speed of the connection.
+- **`read`: 6 to 7 for each request**, all from the connection. Three bring data
+  (the request and the two ping messages). The others return `EAGAIN`: Go reads
+  until nothing is left before it waits.
+- **`nanosleep`, `futex`, `epoll_pwait` and `sched_yield` are not in our code.**
+  They are the Go runtime. Its background thread sleeps with `nanosleep` between
+  two looks at the other threads, about 500 times a second here. `futex` puts
+  threads to sleep and wakes them when a goroutine can go on, and `epoll_pwait`
+  waits for the sockets. They depend on the timing: on `tmpfs`, where a round
+  takes 2 s, there were only about 4,000 `nanosleep` and 10,000 `futex` calls.
+  The calls of `DiskDepo` were the same.
+- **`getpid`, `tgkill` and `rt_sigreturn` belong together**, about 1,080 each. The
+  runtime sends a signal to a thread that has not given way for a while, and
+  `rt_sigreturn` ends the signal handler. It comes from the slow disk: on `tmpfs`,
+  where `fsync` returns at once, the same test made only 24 of them.
+- **The last column is not the waiting time.** `strace -c` counts the time the
+  kernel spends computing. A thread that waits for the disk in `fsync` uses almost
+  none, so `fsync` looks cheap here, although it takes most of the time of a
+  `Kaydet` ([section 10](#10-cost-of-fsync-m2)).
+
+## 17. Running on four machines
+
+[Section 7](#7-grupta-çok-makineli-çalıştırma) explains the scripts. This
+section is our plan for four computers on one Ethernet switch, and what we
+learned from trying it.
+
+| Machine | Runs | Ports to open |
+|---|---|---|
+| A | language model, 1 node | 8081, 7101 |
+| B | coordinator, 2 nodes | 7000, 7001, 7101, 7102 |
+| C | 1 node | 7101 |
+| D | 1 node | 7101 |
+
+**The machine with two nodes must be B.** The nodes of one machine follow each
+other in the sorted node list, so 51 of the 256 shards have both copies on that
+machine. If it were C, pulling its cable would make one record in five
+unreachable. When B is down there is no coordinator, so the cluster is down
+anyway, and nothing more is lost.
+
+### Before the day (needs internet)
+
+1. All machines: the same commit, `git pull`, then `docker compose build`. The
+   first build downloads the base images (about 2.5 GB).
+2. A: `bash scripts/dil-modeli.sh orta` once, which downloads the model (3 GB).
+
+### Start
+
+Every command gets the address of its own machine on the wired network as `IP`.
+Here A is 10.0.0.7, B is 10.0.0.5, C is 10.0.0.12 and D is 10.0.0.13. Each line
+needs its own terminal.
+
+```bash
+# A
+IP=10.0.0.7 bash scripts/dil-modeli.sh orta
+IP=10.0.0.7 DEPO=disk bash scripts/kume-makinesi.sh dugum 10.0.0.5 1
+# B: the coordinator first
+IP=10.0.0.5 EMBEDDER=sahte-embedder bash scripts/kume-makinesi.sh koordinator 10.0.0.7
+IP=10.0.0.5 DEPO=disk bash scripts/kume-makinesi.sh dugum 10.0.0.5 1
+IP=10.0.0.5 DEPO=disk bash scripts/kume-makinesi.sh dugum 10.0.0.5 2
+# C
+IP=10.0.0.12 DEPO=disk bash scripts/kume-makinesi.sh dugum 10.0.0.5 1
+# D
+IP=10.0.0.13 DEPO=disk bash scripts/kume-makinesi.sh dugum 10.0.0.5 1
+```
+
+`EMBEDDER=sahte-embedder` is for the tests. Leave it out for the real model.
+
+**Without Docker**, on Linux with Go, the same cluster needs no downloads. The
+nodes find their own address, because they announce the one that leads to the
+coordinator:
+
+```bash
+go build -o bin/ ./cmd/... && export PATH=$PWD/bin:$PATH
+URETICI=http://10.0.0.7:8081 koordinator -conf kume.conf                                      # B
+dugum -ad dugum-121 -koordinator 10.0.0.5:7001 -dinle 0.0.0.0:7101 -depo disk                 # C
+```
+
+### Check
+
+From any machine, `bash scripts/sor.sh STATS 10.0.0.5` must list 5 nodes as
+`CANLI`, each with an address of the wired network. Then add a few records and
+look at the counts again.
+
+| What you see | Why | What to do |
+|---|---|---|
+| A node is `CANLI`, but its count stays 0 and ASK answers `4/5` | Its heartbeats reach the coordinator, but the coordinator cannot reach the node. The node announced its Wi-Fi address, or its firewall blocks port 710x. | Start it with `IP=<wired address>`, open the port |
+| A node never appears | It cannot reach port 7001 of B | Ping B; open 7000 and 7001 on B |
+| `ERROR YETERSIZ_KOPYA` | Fewer than 2 nodes can be reached | As in the first row |
+| `ERROR URETICI` | B cannot reach port 8081 of A | `bash scripts/dil-modeli.sh dene http://10.0.0.7:8081` on B |
+
+A laptop with a cable and Wi-Fi is the usual reason for the first row: the
+scripts take the address of the default route, and that is often the Wi-Fi.
+
+### What we tried
+
+On one computer, with four network namespaces that each had their own address,
+on a virtual switch with 1 Gbit/s and a round trip of 0.6 ms. The nodes kept
+their records in memory and ran without Docker.
+
+| Test | Result |
+|---|---|
+| T1: 10,000 ADDs sent from another machine | all `OK`, 5,300 per second; every node between 0.99 and 1.01 times the average |
+| T2: `kill -9` the node on C | all 10,000 GETs right, the 20 ASKs the same as before |
+| A disappears (language model and 1 node) | all 300 GETs right, ASK answers `4/4`, only `ANSWER` fails |
+| Cable of a machine with 1 node pulled | all 300 GETs right; the first ones wait up to 1 s each, until the node is marked `OLU` after 6 s |
+| Cable of a machine with 2 nodes pulled | some GETs answer `ERROR ERISILEMEZ`, until the cable is back |
+| A node that announces an address nobody can reach | `CANLI` with 0 records, ADD still works through the other nodes |
+
+With two real computers on one wired network (100 Mbit/s), the
+coordinator on one answered `ANSWER` through the language model on the other
+(`dil-modeli.sh kucuk`) in 0.5 to 1.4 s. The wired network had no internet access;
+it is only needed for the downloads.
+
+This shows that the program works over a network between four addresses. It does
+not replace T6: storage nodes on four real computers, their firewalls and Docker
+are still to be tried by the whole group.

@@ -13,7 +13,7 @@
 - [ ] `make check` passes locally (fmt-check, lint, style, test)
 - [ ] New logic has unit tests; parsers and recovery code have a Fuzz target
 - [ ] Hot paths have a Benchmark
-- [ ] `make smoke` passes (with `STORE=disk` once DiskDepo exists)
+- [ ] `make smoke` and `make smoke STORE=disk` pass
 - [ ] Crash behaviour checked with `kill -9` where relevant (paste the commands and output)
 
 ## Syscalls
