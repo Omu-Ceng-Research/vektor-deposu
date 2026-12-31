@@ -59,7 +59,8 @@ File ownership:
 | `cmd/<million-record loader>/` | TASK-2 |
 | `koordinator/yerlesim.go` (`ShardYerlesim`), `scripts/t1-denge.sh` | TASK-3 |
 | `koordinator/catalog.go` | TASK-4 |
-| `scripts/cokme-testi.sh`, `scripts/m3-olcum.sh` | TASK-4 |
+| `scripts/cokme-testi.sh`, `scripts/ek-testler.sh`, `scripts/t6-ag.sh`, `cmd/clustertest` | TASK-4 |
+| `scripts/m3-olcum.sh`, `scripts/m4-olcum.sh`, `cmd/m5bench` | TASK-4 |
 | `tools/`, `.github/`, `Makefile`, `.golangci.yml`, this file | TASK-4 |
 
 ## 2. Which files the rules cover
