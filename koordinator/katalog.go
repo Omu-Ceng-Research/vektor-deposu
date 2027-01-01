@@ -2,7 +2,9 @@ package koordinator
 
 import (
 	"encoding/binary"
+	"errors"
 	"hash/crc32"
+	"io"
 	"os"
 	"path/filepath"
 	"sync"
@@ -16,6 +18,9 @@ const (
 type Katalog struct {
 	mu        sync.Mutex
 	dosya     *os.File
+	uzunluk   int64               // katalog.log dosyasının son geçerli bayt ofseti
+	bozuk     bool                // yarım kalan yazma geri alınamadıysa yeni yazmaları engeller
+	kapali    bool                // Kapat çağrıldı mı
 	kayitlar  map[uint64][]uint32 // id → düğüm id listesi
 	shardlar  map[uint32][]uint32 // shard no → düğüm id listesi
 	yaziliyor map[uint64]bool     // id → şu an yazılıyor mu
@@ -97,6 +102,40 @@ func KayitKodla(tur uint8, id uint64, dugumler []uint32) []byte {
 	return b
 }
 
+// diskeYaz, k.mu kilidi tutulurken çağrılır. Kaydı bilinen son geçerli ofsete
+// (k.uzunluk) ekler ve fsync yapar. Yazma veya fsync yarıda kalırsa dosyayı
+// hemen eski geçerli uzunluğuna geri keser (Truncate); böylece dosyanın ortasında
+// yarım kayıt kalmaz ve daha sonra eklenecek kayıtlar bozulmaz.
+func (k *Katalog) diskeYaz(veri []byte) error {
+	if k.kapali {
+		return os.ErrClosed
+	}
+	if k.bozuk {
+		return errors.New("katalog: önceki yazma hatası geri alınamadığı için yazma engellendi")
+	}
+
+	n, err := k.dosya.WriteAt(veri, k.uzunluk)
+	if err == nil && n != len(veri) {
+		err = io.ErrShortWrite
+	}
+	if err != nil {
+		if terr := k.dosya.Truncate(k.uzunluk); terr != nil {
+			k.bozuk = true
+		}
+		return err
+	}
+
+	if err := k.dosya.Sync(); err != nil {
+		if terr := k.dosya.Truncate(k.uzunluk); terr != nil {
+			k.bozuk = true
+		}
+		return err
+	}
+
+	k.uzunluk += int64(len(veri))
+	return nil
+}
+
 func (k *Katalog) BitirEkle(id uint64, dugumler []uint32, basarili bool) error {
 	k.mu.Lock()
 	defer k.mu.Unlock()
@@ -104,12 +143,12 @@ func (k *Katalog) BitirEkle(id uint64, dugumler []uint32, basarili bool) error {
 	if !basarili {
 		return nil
 	}
+	if len(dugumler) == 0 || len(dugumler) > 32 {
+		return errors.New("katalog: geçersiz kopya sayısı")
+	}
 
 	veri := KayitKodla(turKayit, id, dugumler)
-	if _, err := k.dosya.Write(veri); err != nil {
-		return err
-	}
-	if err := k.dosya.Sync(); err != nil {
+	if err := k.diskeYaz(veri); err != nil {
 		return err
 	}
 
@@ -122,11 +161,12 @@ func (k *Katalog) BitirEkle(id uint64, dugumler []uint32, basarili bool) error {
 func (k *Katalog) ShardEkle(shard uint32, dugumler []uint32) error {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	veri := KayitKodla(turShard, uint64(shard), dugumler)
-	if _, err := k.dosya.Write(veri); err != nil {
-		return err
+	if len(dugumler) == 0 || len(dugumler) > 32 {
+		return errors.New("katalog: geçersiz kopya sayısı")
 	}
-	if err := k.dosya.Sync(); err != nil {
+
+	veri := KayitKodla(turShard, uint64(shard), dugumler)
+	if err := k.diskeYaz(veri); err != nil {
 		return err
 	}
 
@@ -139,6 +179,10 @@ func (k *Katalog) ShardEkle(shard uint32, dugumler []uint32) error {
 func (k *Katalog) Kapat() error {
 	k.mu.Lock()
 	defer k.mu.Unlock()
+	if k.kapali {
+		return nil
+	}
+	k.kapali = true
 	return k.dosya.Close()
 }
 
@@ -147,7 +191,7 @@ func AcKatalog(klasor string) (*Katalog, error) {
 		return nil, err
 	}
 	yol := filepath.Join(klasor, "katalog.log")
-	f, err := os.OpenFile(yol, os.O_RDWR|os.O_CREATE|os.O_APPEND, 0o644)
+	f, err := os.OpenFile(yol, os.O_RDWR|os.O_CREATE, 0o644)
 	if err != nil {
 		return nil, err
 	}
@@ -167,7 +211,12 @@ func AcKatalog(klasor string) (*Katalog, error) {
 	var ofset int64
 	baslik := make([]byte, 10)
 	for ofset < boy {
-		if n, _ := f.ReadAt(baslik, ofset); n != 10 {
+		n, rerr := f.ReadAt(baslik, ofset)
+		if rerr != nil && !errors.Is(rerr, io.EOF) {
+			f.Close()
+			return nil, rerr
+		}
+		if n != 10 {
 			break // başlık bile tam yazılmamış: yarım kayıt
 		}
 		tur := baslik[0]
@@ -178,7 +227,12 @@ func AcKatalog(klasor string) (*Katalog, error) {
 		}
 
 		tamami := make([]byte, 14+sayi*4)
-		if n, _ := f.ReadAt(tamami, ofset); n != len(tamami) {
+		n, rerr = f.ReadAt(tamami, ofset)
+		if rerr != nil && !errors.Is(rerr, io.EOF) {
+			f.Close()
+			return nil, rerr
+		}
+		if n != len(tamami) {
 			break // dosya erken bitti: yarım kayıt
 		}
 		hesaplanan := crc32.ChecksumIEEE(tamami[:10+sayi*4])
@@ -210,5 +264,6 @@ func AcKatalog(klasor string) (*Katalog, error) {
 		}
 	}
 
+	k.uzunluk = ofset
 	return k, nil
 }
