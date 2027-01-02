@@ -287,3 +287,17 @@ protoc --go_out=. --go_opt=module=vektordeposu --go-grpc_out=. --go-grpc_opt=mod
 ```
 
 Değişikliğin gerekçesi README'nize yazılmalıdır.
+
+## Görev B: Dağıtım ve sorgu
+- shard = FNV-1a(id) % 120
+- Shard s'nin R kopyası, haritadaki düğüm listesinde s % n'den başlayan ardışık düğümlerdir.
+- Harita ilk ADD'de kurulur ve shard.harita dosyasına yazılır.
+- Düğüm cevap vermezse yedek denenir. Sonradan katılanlar yalnızca yedektir.
+- GET canlı kopyaları önce dener (1 sn), ASK paralel sorar (2 sn).
+- CRC kontrolüyle eski ya da yarım kayıtlar atılır.
+
+### T1 (R=2, 5 düğüm, 10.000 ADD)
+Düğüm başına: 4019, 4023, 3983, 3981, 3994 (kabul: 3200–4800)
+
+## İş bölümü
+- Üye 3 (Orkhan Guluzade): ShardYerlesim, T1
