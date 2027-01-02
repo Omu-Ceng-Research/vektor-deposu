@@ -40,11 +40,19 @@ package dugum
 // hash/crc32, sync. Hazır veritabanı kütüphanesi kullanılamaz.
 
 import (
+	"os" //dosya aççmak ve yazmak için
+	"sync" //kilit
+
 	"vektordeposu/vektor" // Sonuc
 )
 
 type DiskDepo struct {
-	klasor string
+	klasor string // dosyaların durduğu klasör
+	mu sync.RWMutex // kilit
+	metinF *os.File // açık metin.dat //dosyanın kendisi değil ona giden adres
+	vektorF *os.File // açık vektör.dat
+	ofset map[uint64]int64 // id-> metin.dattaki yeri
+	metinSonu int64 // metin.datın boyu(bayt)
 	// TODO: açık dosyalar, id → ofset haritası, mmap edilmiş bölge, kilitler...
 }
 
