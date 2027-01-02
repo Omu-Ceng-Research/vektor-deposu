@@ -288,6 +288,22 @@ protoc --go_out=. --go_opt=module=vektordeposu --go-grpc_out=. --go-grpc_opt=mod
 
 Değişikliğin gerekçesi README'nize yazılmalıdır.
 
+## Görev A: Kalıcı depolama (`DiskDepo`)
+- İki dosya: `metin.dat` (değişken uzunluklu metin + CRC32) ve `vektor.dat` (sabit 1544 bayt vektör kaydı).
+- Yazma sırası: önce `metin.dat`, sonra `vektor.dat`; aynı `id` tekrar gelirse `ERROR VAR` (idempotent).
+- Teslim sürümünde veri bütünlüğü için `fsync` açık.
+- Kurtarma (`AcDiskDepo`): CRC32'si bozuk kayıtlar `metin.dat`'tan, 1544 baytın katı olmayan yarım baytlar `vektor.dat`'tan `ftruncate` + `fsync` ile kesilir; `vektor.dat`'ta karşılığı olmayan sağlam `metin.dat` kayıtları uzlaştırma ile geri alınıp indeksten çıkarılır.
+- `dugum` altındaki 4 birim test (`Kaydet`/`Getir`, idempotency, kalıcılık, CRC32 kurtarma ve uzlaştırma) geçti.
+
+### M2 (gerçek disk, `fsync` karşılaştırması)
+- `fsync` açık (teslim): ~394,8 kayıt/sn
+- `fsync` kapalı: ~586,3 kayıt/sn
+
+### T3 (`kill -9` ve kalıcılık)
+- Boşta kesilme: 5.000 `OK` sonrası `kill -9`, yeniden başlatmada `vektor.dat = 7.720.000` bayt (`kalan = 0`, 5.000 kayıt).
+- Yazma anında kesilme (`-n 10000 -es 8 -ilk 3000000 -tohum 3`): 15.000 mevcut + 2.613 `OK` sonrası `kill -9`, kalan 7.387 istek `ERROR YETERSIZ_KOPYA`; yeniden başlatmada düğüm ve koordinatör `17.613` kayıtta eşitlendi, `vektor.dat = 27.194.472` bayt (`kalan = 0`, 17.613 kayıt).
+
+
 ## Görev B: Dağıtım ve sorgu
 - shard = FNV-1a(id) % 120
 - Shard s'nin R kopyası, haritadaki düğüm listesinde s % n'den başlayan ardışık düğümlerdir.
@@ -300,4 +316,5 @@ Değişikliğin gerekçesi README'nize yazılmalıdır.
 Düğüm başına: 4019, 4023, 3983, 3981, 3994 (kabul: 3200–4800)
 
 ## İş bölümü
+- Üye 1 (Muhammet Emre Okur): DiskDepo (`dugum/disk.go`), M2, T3
 - Üye 3 (Orkhan Guluzade): ShardYerlesim, T1
