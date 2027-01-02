@@ -42,6 +42,8 @@ package dugum
 import (
 	"os" //dosya aççmak ve yazmak için
 	"sync" //kilit
+	"encoding/binary" //sayıları bayta çevirmek için 
+	"hash/crc32" //kontrol sayısı için
 
 	"vektordeposu/vektor" // Sonuc
 )
@@ -56,6 +58,16 @@ type DiskDepo struct {
 	// TODO: açık dosyalar, id → ofset haritası, mmap edilmiş bölge, kilitler...
 }
 
+const baslikBoyu = 16 
+//metinKaydı cümleyi metin.dat a yazılacak baytlara çevirir.
+func metinKaydi(id uint64, metin string) []byte {
+	b := make([]byte, baslikBoyu+len(metin))
+	binary.LittleEndian.PutUint64(b[0:], id)
+	binary.LittleEndian.PutUint32(b[8:], uint32(len(metin)))
+	binary.LittleEndian.PutUint32(b[12:], crc32.ChecksumIEEE([]byte(metin)))
+	copy(b[baslikBoyu:], metin)
+	return b
+}
 // AcDiskDepo, klasördeki dosyaları açmakta (yoksa oluşturmakta), kurtarma
 // adımlarını uygulamakta ve depoyu kullanıma hazırlamaktadır.
 func AcDiskDepo(klasor string) (*DiskDepo, error) {
