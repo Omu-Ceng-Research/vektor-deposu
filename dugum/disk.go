@@ -46,6 +46,7 @@ import (
 	"hash/crc32" //kontrol sayısı için
 	"errors" // iki hatayı birleştirmek için
 	"path/filepath" // klasör ve dosya adını birleştirmek için
+	"log" // mesaj basmak için
 
 	"vektordeposu/vektor" // Sonuc
 )
@@ -104,10 +105,36 @@ func klasoruKaydet(klasor string) error { //yeni dosyaların adlarını da diske
 	defer k.Close()
 	return k.Sync()
 }
+func sonaEkle(f *os.File, b []byte) error { //baytları dosyanın sonuna yazar ve diske inmesini bekler.
+	if _, err := f.Write(b); err != nil {
+		return err
+	}
+	return f.Sync()
+}
 
 func (d *DiskDepo) Kaydet(id uint64, metin string, v []byte) error {
-	// TODO
-	return ErrYapilmadi
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	if _, kayitli := d.ofset[id]; kayitli {//numara zaten varsa ikinci kez yazma
+		return nil
+	}
+
+	kayit := metinKaydi(id, metin) //önce cümle
+	if err := sonaEkle(d.metinF, kayit); err != nil {
+		log.Fatalf("metin.dat yazılamadı, düğüm duruyor: %v", err)
+	}
+
+	vektorKaydi := make([]byte, 8+len(v)) //sonra sayılar
+	binary.LittleEndian.PutUint64(vektorKaydi, id)
+	copy(vektorKaydi[8:], v)
+	if err := sonaEkle(d.vektorF, vektorKaydi); err != nil {
+		log.Fatalf("vektor.dat yazılamadı, düğüm duruyor: %v", err)
+	}
+
+	d.ofset[id] = d.metinSonu //ikisi de diskte; listeye ekle, tamam de
+	d.metinSonu += int64(len(kayit))
+	return nil
 }
 
 func (d *DiskDepo) Getir(id uint64) (string, bool, error) {
@@ -121,8 +148,9 @@ func (d *DiskDepo) Ara(sorgu []float32, k int) ([]vektor.Sonuc, error) {
 }
 
 func (d *DiskDepo) Sayi() int {
-	// TODO
-	return 0
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	return len(d.ofset)
 }
 
 func (d *DiskDepo) Kapat() error {
