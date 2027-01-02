@@ -47,6 +47,8 @@ import (
 	"errors" // iki hatayı birleştirmek için
 	"path/filepath" // klasör ve dosya adını birleştirmek için
 	"log" // mesaj basmak için
+	"fmt" //hata mesajı oluşturur
+	"io" //EOF, dosyanın sonu
 
 	"vektordeposu/vektor" // Sonuc
 )
@@ -62,6 +64,9 @@ type DiskDepo struct {
 }
 
 const baslikBoyu = 16 
+const enUzunMetin = 4096 //cümle en fazla 4096 bayt
+const vektorKaydiBoyu = 8 + vektor.Bayt //id(8)+ sayılar(1536)= 1544
+
 //metinKaydı cümleyi metin.dat a yazılacak baytlara çevirir.
 func metinKaydi(id uint64, metin string) []byte {
 	b := make([]byte, baslikBoyu+len(metin))
@@ -93,7 +98,10 @@ func AcDiskDepo(klasor string) (*DiskDepo, error) {
 		return nil, err
 	}
 
-	// TODO (6. adım): kurtarma
+	if err := d.kurtar(); err != nil {
+		d.Kapat()
+		return nil, err
+	}
 	return d, nil
 }
 
@@ -104,6 +112,92 @@ func klasoruKaydet(klasor string) error { //yeni dosyaların adlarını da diske
 	}
 	defer k.Close()
 	return k.Sync()
+}
+// kayitOku, metin.dat'ta verilen yerdeki kaydı okuyup sağlam mı diye bakar.
+func (d *DiskDepo) kayitOku(yer int64) (id uint64, boy int64, saglam bool, err error) {
+	baslik := make([]byte, baslikBoyu)
+	if _, err := d.metinF.ReadAt(baslik, yer); err == io.EOF {
+		return 0, 0, false, nil // dosya bitti ya da etiket yarım
+	} else if err != nil {
+		return 0, 0, false, err
+	}
+	id = binary.LittleEndian.Uint64(baslik[0:])
+	uzunluk := binary.LittleEndian.Uint32(baslik[8:])
+	crc := binary.LittleEndian.Uint32(baslik[12:])
+	if uzunluk == 0 || uzunluk > enUzunMetin {
+		return 0, 0, false, nil // etiket bozuk
+	}
+
+	metin := make([]byte, uzunluk)
+	if _, err := d.metinF.ReadAt(metin, yer+baslikBoyu); err == io.EOF {
+		return 0, 0, false, nil // cümle yarım
+	} else if err != nil {
+		return 0, 0, false, err
+	}
+	if crc32.ChecksumIEEE(metin) != crc {
+		return 0, 0, false, nil // cümle bozuk
+	}
+	return id, baslikBoyu + int64(uzunluk), true, nil
+}
+
+func kes(f *os.File, boy int64) error {//dosyayı verilen boya indirir, zaten o boydaysa dokunmaz.
+	bilgi, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	if bilgi.Size() == boy {
+		return nil
+	}
+	log.Printf("%s: yarım kalan %d bayt kesiliyor", filepath.Base(f.Name()), bilgi.Size()-boy)
+	if err := f.Truncate(boy); err != nil {
+		return err
+	}
+	return f.Sync()
+}
+
+func (d *DiskDepo) kurtar() error {//kurtar, düğüm açılırken dosyaları okur, listeyi yeniden kurar ve yarım kalan son kaydı keser
+	
+	var yer, sonYer, metinSayisi int64 //metin.dat'ı baştan oku, listeyi kur
+	var sonID uint64
+	for {
+		id, boy, saglam, err := d.kayitOku(yer)
+		if err != nil {
+			return err
+		}
+		if !saglam {
+			break
+		}
+		d.ofset[id] = yer
+		sonID, sonYer = id, yer
+		yer += boy
+		metinSayisi++
+	}
+
+	bilgi, err := d.vektorF.Stat()//vektor.dat'ta kaç tam kayıt var?
+	if err != nil {
+		return err
+	}
+	vektorSayisi := bilgi.Size() / vektorKaydiBoyu
+
+	if fark := metinSayisi - vektorSayisi; fark < -1 || fark > 1 {//Çökme en fazla bi kayıt fark bırakır, fazlası bozulmadır: silmeden durur
+		return fmt.Errorf("dosyalar uyuşmuyor: metin.dat %d, vektor.dat %d kayıt", metinSayisi, vektorSayisi)
+	}
+
+	if metinSayisi > vektorSayisi {//cümlesi var ama sayıları yoksa o son kaydı at, OK denmemişti
+		delete(d.ofset, sonID)
+		yer = sonYer
+		metinSayisi--
+	}
+
+	if err := kes(d.metinF, yer); err != nil {//iki dosyanın yarım kalan sonunu kes
+		return err
+	}
+	if err := kes(d.vektorF, metinSayisi*vektorKaydiBoyu); err != nil {
+		return err
+	}
+	d.metinSonu = yer
+	log.Printf("diskten %d kayıt yüklendi", metinSayisi)
+	return nil
 }
 func sonaEkle(f *os.File, b []byte) error { //baytları dosyanın sonuna yazar ve diske inmesini bekler.
 	if _, err := f.Write(b); err != nil {
