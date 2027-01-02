@@ -44,6 +44,8 @@ import (
 	"sync" //kilit
 	"encoding/binary" //sayıları bayta çevirmek için 
 	"hash/crc32" //kontrol sayısı için
+	"errors" // iki hatayı birleştirmek için
+	"path/filepath" // klasör ve dosya adını birleştirmek için
 
 	"vektordeposu/vektor" // Sonuc
 )
@@ -71,8 +73,36 @@ func metinKaydi(id uint64, metin string) []byte {
 // AcDiskDepo, klasördeki dosyaları açmakta (yoksa oluşturmakta), kurtarma
 // adımlarını uygulamakta ve depoyu kullanıma hazırlamaktadır.
 func AcDiskDepo(klasor string) (*DiskDepo, error) {
-	// TODO
-	return nil, ErrYapilmadi
+	d := &DiskDepo{klasor: klasor, ofset: map[uint64]int64{}}
+	bayrak := os.O_RDWR | os.O_CREATE | os.O_APPEND
+
+	var err error
+	d.metinF, err = os.OpenFile(filepath.Join(klasor, "metin.dat"), bayrak, 0o644)
+	if err != nil {
+		return nil, err
+	}
+	d.vektorF, err = os.OpenFile(filepath.Join(klasor, "vektor.dat"), bayrak, 0o644)
+	if err != nil {
+		d.metinF.Close()
+		return nil, err
+	}
+
+	if err := klasoruKaydet(klasor); err != nil {
+		d.Kapat()
+		return nil, err
+	}
+
+	// TODO (6. adım): kurtarma
+	return d, nil
+}
+
+func klasoruKaydet(klasor string) error { //yeni dosyaların adlarını da diske kalıcı yazar.
+	k, err := os.Open(klasor)
+	if err != nil {
+		return err
+	}
+	defer k.Close()
+	return k.Sync()
 }
 
 func (d *DiskDepo) Kaydet(id uint64, metin string, v []byte) error {
@@ -96,6 +126,7 @@ func (d *DiskDepo) Sayi() int {
 }
 
 func (d *DiskDepo) Kapat() error {
-	// TODO: munmap, close
-	return nil
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return errors.Join(d.metinF.Close(), d.vektorF.Close())
 }
