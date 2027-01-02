@@ -138,8 +138,25 @@ func (d *DiskDepo) Kaydet(id uint64, metin string, v []byte) error {
 }
 
 func (d *DiskDepo) Getir(id uint64) (string, bool, error) {
-	// TODO: id → ofset haritasından metin.dat'taki yeri bulunuz (pread kullanılabilir).
-	return "", false, ErrYapilmadi
+	
+	d.mu.RLock() //listeden yerini bul
+	yer, kayitli := d.ofset[id]
+	d.mu.RUnlock()
+	if !kayitli {
+		return "", false, nil
+	}
+
+	baslik := make([]byte, baslikBoyu) //16 baytlık etiketi oku, uzunluğu öğren
+	if _, err := d.metinF.ReadAt(baslik, yer); err != nil {
+		return "", false, err
+	}
+	uzunluk := binary.LittleEndian.Uint32(baslik[8:])
+
+	metin := make([]byte, uzunluk) //etiketin hemen arkasından cümleyi okur
+	if _, err := d.metinF.ReadAt(metin, yer+baslikBoyu); err != nil {
+		return "", false, err
+	}
+	return string(metin), true, nil
 }
 
 func (d *DiskDepo) Ara(sorgu []float32, k int) ([]vektor.Sonuc, error) {
